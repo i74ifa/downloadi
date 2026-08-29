@@ -1,32 +1,52 @@
 // @see - https://www.electron.build/configuration/configuration
 {
   "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
-  "appId": "YourAppID",
+  "appId": "com.altatweertech.downloadi",
+  "productName": "Downloadi",
   "asar": true,
-  "productName": "YourAppName",
   "directories": {
-    "output": "release/${version}"
+    "output": "release/${version}",
+    "buildResources": "resources"
   },
   "files": [
     "dist",
     "dist-electron"
   ],
+  // yt-dlp / aria2c / ffmpeg cannot be executed from inside app.asar, so they ship
+  // beside it and are resolved via process.resourcesPath (electron/ytdlp/binaries.ts).
+  "extraResources": [
+    {
+      "from": "resources/bin/${platform}-${arch}",
+      "to": "bin/${platform}-${arch}",
+      "filter": ["**/*"]
+    }
+  ],
   "mac": {
     "target": [
-      "dmg"
+      { "target": "dmg", "arch": ["arm64", "x64"] }
     ],
-    "artifactName": "${productName}-Mac-${version}-Installer.${ext}"
+    "category": "public.app-category.utilities",
+    "artifactName": "${productName}-${version}-${arch}.${ext}",
+    "hardenedRuntime": true,
+    "gatekeeperAssess": false,
+    "entitlements": "resources/entitlements.mac.plist",
+    "entitlementsInherit": "resources/entitlements.mac.plist",
+    // Gatekeeper blocks unsigned bundled executables even when the app itself is
+    // signed, so every binary must be signed individually (plan §8).
+    "binaries": [
+      "resources/bin/darwin-arm64/yt-dlp",
+      "resources/bin/darwin-arm64/aria2c",
+      "resources/bin/darwin-arm64/ffmpeg",
+      "resources/bin/darwin-x64/yt-dlp",
+      "resources/bin/darwin-x64/aria2c",
+      "resources/bin/darwin-x64/ffmpeg"
+    ]
   },
   "win": {
     "target": [
-      {
-        "target": "nsis",
-        "arch": [
-          "x64"
-        ]
-      }
+      { "target": "nsis", "arch": ["x64"] }
     ],
-    "artifactName": "${productName}-Windows-${version}-Setup.${ext}"
+    "artifactName": "${productName}-${version}-Setup.${ext}"
   },
   "nsis": {
     "oneClick": false,
@@ -35,9 +55,8 @@
     "deleteAppDataOnUninstall": false
   },
   "linux": {
-    "target": [
-      "AppImage"
-    ],
-    "artifactName": "${productName}-Linux-${version}.${ext}"
+    "target": ["AppImage", "deb"],
+    "category": "Network",
+    "artifactName": "${productName}-${version}-${arch}.${ext}"
   }
 }

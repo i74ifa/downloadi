@@ -2,26 +2,15 @@
 
 declare namespace NodeJS {
   interface ProcessEnv {
-    /**
-     * The built directory structure
-     *
-     * ```tree
-     * ├─┬─┬ dist
-     * │ │ └── index.html
-     * │ │
-     * │ ├─┬ dist-electron
-     * │ │ ├── main.js
-     * │ │ └── preload.js
-     * │
-     * ```
-     */
+    /** Project root in dev, resources root in a packaged build. */
     APP_ROOT: string
-    /** /dist/ or /public/ */
+    /** Set by vite-plugin-electron in dev only. */
+    VITE_DEV_SERVER_URL?: string
+    /** `dist-electron/` — main.js + preload.mjs */
+    MAIN_DIST: string
+    /** `dist/` — the built renderer */
+    RENDERER_DIST: string
+    /** `public/` in dev, RENDERER_DIST when packaged */
     VITE_PUBLIC: string
   }
-}
-
-// Used in Renderer process, expose in `preload.ts`
-interface Window {
-  ipcRenderer: import('electron').IpcRenderer
 }

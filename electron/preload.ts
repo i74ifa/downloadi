@@ -1,24 +1,84 @@
-import { ipcRenderer, contextBridge } from 'electron'
+/**
+ * The only bridge between the renderer and the main process.
+ *
+ * Deliberately a narrow, explicit surface rather than a generic `ipcRenderer`
+ * passthrough: the renderer hosts arbitrary page titles/URLs, so it must not be
+ * able to invoke channels this file does not name.
+ */
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import type {
+  BrowserState,
+  DownloadCompletedEvent,
+  DownloadErrorEvent,
+  DownloadItem,
+  DownloadiApi,
+  DownloadProgressEvent,
+  ProbeState,
+  Rect,
+  Settings,
+  StartDownloadRequest,
+} from '../shared/types'
+import { IPC } from '../shared/types'
 
-// --------- Expose some API to the Renderer process ---------
-contextBridge.exposeInMainWorld('ipcRenderer', {
-  on(...args: Parameters<typeof ipcRenderer.on>) {
-    const [channel, listener] = args
-    return ipcRenderer.on(channel, (event, ...args) => listener(event, ...args))
-  },
-  off(...args: Parameters<typeof ipcRenderer.off>) {
-    const [channel, ...omit] = args
-    return ipcRenderer.off(channel, ...omit)
-  },
-  send(...args: Parameters<typeof ipcRenderer.send>) {
-    const [channel, ...omit] = args
-    return ipcRenderer.send(channel, ...omit)
-  },
-  invoke(...args: Parameters<typeof ipcRenderer.invoke>) {
-    const [channel, ...omit] = args
-    return ipcRenderer.invoke(channel, ...omit)
-  },
+/** Wraps a channel subscription so the renderer always gets an unsubscribe fn. */
+function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
+  const listener = (_event: IpcRendererEvent, payload: T) => cb(payload)
+  ipcRenderer.on(channel, listener)
+  return () => {
+    ipcRenderer.off(channel, listener)
+  }
+}
 
-  // You can expose other APTs you need here.
-  // ...
-})
+const api: DownloadiApi = {
+  probe: {
+    run: (url, requestId) => ipcRenderer.invoke(IPC.probeRun, url, requestId),
+    cancel: (requestId) => ipcRenderer.invoke(IPC.probeCancel, requestId),
+  },
+  downloads: {
+    start: (req: StartDownloadRequest) => ipcRenderer.invoke(IPC.downloadStart, req),
+    cancel: (id) => ipcRenderer.invoke(IPC.downloadCancel, id),
+    pause: (id) => ipcRenderer.invoke(IPC.downloadPause, id),
+    resume: (id) => ipcRenderer.invoke(IPC.downloadResume, id),
+    retry: (id) => ipcRenderer.invoke(IPC.downloadRetry, id),
+    remove: (id) => ipcRenderer.invoke(IPC.downloadRemove, id),
+    clearFinished: () => ipcRenderer.invoke(IPC.downloadClearFinished),
+    reveal: (id) => ipcRenderer.invoke(IPC.downloadReveal, id),
+    open: (id) => ipcRenderer.invoke(IPC.downloadOpen, id),
+    list: () => ipcRenderer.invoke(IPC.downloadList),
+  },
+  settings: {
+    get: () => ipcRenderer.invoke(IPC.settingsGet),
+    set: (patch: Partial<Settings>) => ipcRenderer.invoke(IPC.settingsSet, patch),
+    pickDownloadDir: () => ipcRenderer.invoke(IPC.settingsPickDir),
+  },
+  browser: {
+    navigate: (url) => ipcRenderer.invoke(IPC.browserNavigate, url),
+    back: () => ipcRenderer.invoke(IPC.browserBack),
+    forward: () => ipcRenderer.invoke(IPC.browserForward),
+    reload: () => ipcRenderer.invoke(IPC.browserReload),
+    stop: () => ipcRenderer.invoke(IPC.browserStop),
+    setBounds: (rect: Rect) => ipcRenderer.invoke(IPC.browserSetBounds, rect),
+    setVisible: (visible) => ipcRenderer.invoke(IPC.browserSetVisible, visible),
+  },
+  app: {
+    info: () => ipcRenderer.invoke(IPC.appInfo),
+    openExternal: (url) => ipcRenderer.invoke(IPC.appOpenExternal, url),
+  },
+  ytdlp: {
+    checkUpdate: () => ipcRenderer.invoke(IPC.ytdlpUpdateCheck),
+    applyUpdate: () => ipcRenderer.invoke(IPC.ytdlpUpdateApply),
+  },
+  on: {
+    probeState: (cb) => subscribe<ProbeState>(IPC.probeState, cb),
+    downloadAdded: (cb) => subscribe<DownloadItem>(IPC.downloadAdded, cb),
+    downloadUpdated: (cb) => subscribe<DownloadItem>(IPC.downloadUpdated, cb),
+    downloadProgress: (cb) => subscribe<DownloadProgressEvent>(IPC.downloadProgress, cb),
+    downloadCompleted: (cb) => subscribe<DownloadCompletedEvent>(IPC.downloadCompleted, cb),
+    downloadError: (cb) => subscribe<DownloadErrorEvent>(IPC.downloadError, cb),
+    browserState: (cb) => subscribe<BrowserState>(IPC.browserState, cb),
+    settingsChanged: (cb) => subscribe<Settings>(IPC.settingsChanged, cb),
+    themeChanged: (cb) => subscribe<boolean>(IPC.themeChanged, cb),
+  },
+}
+
+contextBridge.exposeInMainWorld('downloadi', api)

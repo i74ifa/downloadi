@@ -1,0 +1,74 @@
+# Plan §9: yt-dlp moves far faster than this app ships. This job watches upstream
+# releases and opens a PR bumping ytdlp-manifest.json, so an extractor fix is a
+# one-line review rather than a full release cycle.
+name: yt-dlp update check
+
+on:
+  schedule:
+    # Daily at 06:00 UTC.
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve latest yt-dlp release
+        id: latest
+        run: |
+          latest=$(curl -sfL \
+            -H 'Accept: application/vnd.github+json' \
+            https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest \
+            | jq -r .tag_name)
+          if [ -z "$latest" ] || [ "$latest" = "null" ]; then
+            echo "could not resolve latest release" >&2
+            exit 1
+          fi
+          current=$(jq -r .ytdlp.version ytdlp-manifest.json)
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "current=$current" >> "$GITHUB_OUTPUT"
+          if [ "$latest" = "$current" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Bump manifest
+        if: steps.latest.outputs.changed == 'true'
+        run: |
+          jq --arg v '${{ steps.latest.outputs.latest }}' \
+            '.ytdlp.version = $v | .ytdlp.releaseTag = $v' \
+            ytdlp-manifest.json > tmp.json && mv tmp.json ytdlp-manifest.json
+
+      # Downloading with checksum verification here means a bad upstream asset
+      # fails in CI rather than on a user's machine.
+      - name: Verify assets download and match published checksums
+        if: steps.latest.outputs.changed == 'true'
+        run: node build-scripts/fetch-binaries.mjs --all --force
+
+      - name: Open pull request
+        if: steps.latest.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v6
+        with:
+          branch: chore/ytdlp-${{ steps.latest.outputs.latest }}
+          title: 'chore: bump yt-dlp to ${{ steps.latest.outputs.latest }}'
+          commit-message: 'chore: bump yt-dlp ${{ steps.latest.outputs.current }} → ${{ steps.latest.outputs.latest }}'
+          body: |
+            Automated bump of the developer-controlled yt-dlp track.
+
+            | | |
+            |---|---|
+            | Current | `${{ steps.latest.outputs.current }}` |
+            | Latest | `${{ steps.latest.outputs.latest }}` |
+
+            Assets for every packaging target downloaded and verified against the
+            release's `SHA2-256SUMS` in this run.
+
+            https://github.com/yt-dlp/yt-dlp/releases/tag/${{ steps.latest.outputs.latest }}
+          add-paths: ytdlp-manifest.json

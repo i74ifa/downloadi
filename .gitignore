@@ -22,3 +22,10 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Built binaries fetched at build time — never committed (plan §3.4)
+resources/bin/
+# electron-builder output
+release/
+# main/preload bundles are build artifacts
+dist-electron/
