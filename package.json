@@ -33,6 +33,7 @@
     "@vitejs/plugin-react": "^4.2.1",
     "electron": "43.4.1",
     "electron-builder": "^24.13.3",
+    "ffmpeg-static": "^5.3.0",
     "eslint": "^8.57.0",
     "eslint-plugin-react-hooks": "^4.6.0",
     "eslint-plugin-react-refresh": "^0.4.5",
@@ -42,5 +43,13 @@
     "vite-plugin-electron-renderer": "^0.14.5"
   },
   "main": "dist-electron/main.js",
-  "description": "Cross-platform video downloader built on yt-dlp, aria2c and ffmpeg"
+  "description": "Cross-platform video downloader built on yt-dlp, aria2c and ffmpeg",
+  "author": {
+    "name": "Hothaifa Jaber",
+    "email": "hothaifa.jaber@altatweertech.com"
+  },
+  "//trustedDependencies": "ffmpeg-static downloads its binary in a postinstall script; bun skips lifecycle scripts unless the package is trusted.",
+  "trustedDependencies": [
+    "ffmpeg-static"
+  ]
 }

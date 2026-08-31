@@ -30,17 +30,11 @@
     "hardenedRuntime": true,
     "gatekeeperAssess": false,
     "entitlements": "resources/entitlements.mac.plist",
-    "entitlementsInherit": "resources/entitlements.mac.plist",
-    // Gatekeeper blocks unsigned bundled executables even when the app itself is
-    // signed, so every binary must be signed individually (plan §8).
-    "binaries": [
-      "resources/bin/darwin-arm64/yt-dlp",
-      "resources/bin/darwin-arm64/aria2c",
-      "resources/bin/darwin-arm64/ffmpeg",
-      "resources/bin/darwin-x64/yt-dlp",
-      "resources/bin/darwin-x64/aria2c",
-      "resources/bin/darwin-x64/ffmpeg"
-    ]
+    "entitlementsInherit": "resources/entitlements.mac.plist"
+    // The bundled yt-dlp/aria2c/ffmpeg under Contents/Resources/bin are picked up
+    // and signed automatically by @electron/osx-sign's walk of Contents. An explicit
+    // "binaries" list is redundant here, and cannot work: it has no ${arch} macro,
+    // so any entry naming the arch not being packed fails codesign with ENOENT.
   },
   "win": {
     "target": [

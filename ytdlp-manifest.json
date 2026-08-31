@@ -29,7 +29,7 @@
         "archiveMember": "aria2c.exe"
       },
       "linux-x64": {
-        "url": "https://github.com/abcfy2/aria2-static-build/releases/download/1.37.0/aria2-x86_64-linux-musl_static.tar.gz",
+        "url": "https://github.com/abcfy2/aria2-static-build/releases/download/1.37.0/aria2-x86_64-linux-musl_static.zip",
         "archiveMember": "aria2c"
       }
     }

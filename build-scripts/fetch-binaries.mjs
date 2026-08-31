@@ -127,7 +127,14 @@ async function extractMember(archivePath, member, dest) {
   const tmp = await fsp.mkdtemp(path.join(os.tmpdir(), 'downloadi-bin-'))
   try {
     if (archivePath.endsWith('.zip')) {
-      execFileSync('unzip', ['-o', '-q', archivePath, '-d', tmp])
+      // Windows has no `unzip`, which is the only zip target (aria2c). bsdtar ships
+      // as `tar.exe` on Windows 10+ and reads zips, so fall back to it rather than
+      // adding a build-time dependency just for one archive.
+      try {
+        execFileSync('unzip', ['-o', '-q', archivePath, '-d', tmp])
+      } catch {
+        execFileSync('tar', ['-xf', archivePath, '-C', tmp])
+      }
     } else {
       execFileSync('tar', ['-xzf', archivePath, '-C', tmp])
     }

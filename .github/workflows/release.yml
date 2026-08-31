@@ -1,0 +1,139 @@
+# Builds the installers for every platform and attaches them to a GitHub Release.
+#
+# Trigger: publishing a release. Nothing here runs on an ordinary push or tag —
+# draft and publish a release as usual, and the artifacts appear on it a few
+# minutes later.
+#
+# Each platform builds on its own runner on purpose. build-scripts/fetch-binaries.mjs
+# can cross-fetch yt-dlp and aria2c, but ffmpeg comes from `ffmpeg-static`, which
+# only ever provides the host platform's binary (see fetchFfmpeg there). A dmg
+# cross-built on a Linux runner would ship without ffmpeg and fail to mux.
+name: release
+
+on:
+  release:
+    types: [published]
+  # Rebuild for a release that already exists, e.g. after a single runner failed.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to build and upload to (e.g. v0.1.0)'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # One platform failing should not deny you the other three artifacts.
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            target: darwin-arm64
+            args: --mac dmg --arm64
+          # macos-13 is the last Intel-hosted runner. If GitHub retires it, either
+          # drop this leg and ship arm64-only, or move it to a self-hosted Intel
+          # box — ffmpeg-static cannot produce a darwin-x64 binary from arm64.
+          - os: macos-13
+            target: darwin-x64
+            args: --mac dmg --x64
+          - os: windows-latest
+            target: win32-x64
+            args: --win nsis --x64
+          # Pinned to 22.04, not latest: an AppImage links against the build host's
+          # glibc, so building on a newer Ubuntu silently drops older distros.
+          - os: ubuntu-22.04
+            target: linux-x64
+            args: --linux AppImage deb --x64
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      # The Electron runtime is ~130 MB per platform and is refetched on every
+      # cold runner otherwise. Non-existent paths are ignored per platform.
+      - name: Cache Electron runtime
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-${{ matrix.target }}-${{ hashFiles('package.json') }}
+          restore-keys: electron-${{ matrix.target }}-
+
+      - name: Install Linux packaging tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libarchive-tools fakeroot
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # electron-builder names every artifact after package.json's version, so a
+      # forgotten bump would publish Downloadi-0.1.0.dmg onto tag v0.2.0.
+      - name: Check package.json version matches the tag
+        shell: bash
+        run: |
+          tag='${{ github.event.release.tag_name || inputs.tag }}'
+          version=$(node -p "require('./package.json').version")
+          if [ "${tag#v}" != "$version" ]; then
+            echo "::error::release tag $tag does not match package.json version $version"
+            echo "::error::bump it first:  npm version ${tag#v} --no-git-tag-version"
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_ENV"
+
+      - name: Fetch yt-dlp, aria2c and ffmpeg
+        run: bun run binaries
+
+      - name: Typecheck and build renderer
+        run: bun run build
+
+      - name: Package
+        shell: bash
+        env:
+          # Signing is opt-in: with none of these secrets set the build still
+          # produces a working but unsigned installer rather than failing. macOS
+          # users then need right-click → Open once; Windows shows SmartScreen.
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "${CSC_LINK:-}" ]; then
+            echo "no signing certificate configured — building unsigned"
+            export CSC_IDENTITY_AUTO_DISCOVERY=false
+          fi
+          bunx electron-builder ${{ matrix.args }} --publish never
+
+      # Globbed rather than `find | mapfile`: macOS runners still ship bash 3.2.
+      # --clobber so a workflow_dispatch rerun replaces assets instead of erroring.
+      - name: Upload installers to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "release/$version"
+          assets=()
+          for f in *.dmg *.exe *.AppImage *.deb *.blockmap latest*.yml; do
+            [ -f "$f" ] && assets+=("$f")
+          done
+          if [ ${#assets[@]} -eq 0 ]; then
+            echo "::error::no installers found in release/$version"
+            ls -la
+            exit 1
+          fi
+          printf 'uploading %s\n' "${assets[@]}"
+          gh release upload "$tag" "${assets[@]}" --clobber --repo "$GITHUB_REPOSITORY"
