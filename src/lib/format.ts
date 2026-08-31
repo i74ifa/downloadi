@@ -41,3 +41,27 @@ export function prettyUrl(url: string): string {
     return url
   }
 }
+
+/**
+ * "3 hours ago", localised. `Intl.RelativeTimeFormat` is used rather than a hand
+ * table so Arabic gets its own plural forms for free.
+ */
+export function formatRelativeTime(timestamp: number, locale: string): string {
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+  const deltaSec = Math.round((timestamp - Date.now()) / 1000)
+  const steps: [Intl.RelativeTimeFormatUnit, number][] = [
+    ['second', 60],
+    ['minute', 60],
+    ['hour', 24],
+    ['day', 7],
+    ['week', 4.35],
+    ['month', 12],
+  ]
+
+  let value = deltaSec
+  for (const [unit, size] of steps) {
+    if (Math.abs(value) < size) return rtf.format(Math.round(value), unit)
+    value /= size
+  }
+  return rtf.format(Math.round(value), 'year')
+}

@@ -3,6 +3,9 @@
  * This is the single source of truth for the IPC surface described in
  * `ytdlp-electron-app-plan.md` §5. Nothing here may import from `electron`.
  */
+import type { SearchEngineId } from './searchEngines'
+
+export type { SearchEngineId }
 
 /* ------------------------------------------------------------------ settings */
 
@@ -34,6 +37,14 @@ export interface Settings {
   /** Reuse cookies from a real browser profile for login-gated content. '' disables. */
   cookiesFromBrowser: CookieBrowser
   proxy: string
+  /** Engine the address bar uses when the text typed isn't a URL. */
+  searchEngine: SearchEngineId
+  /** Only consulted when `searchEngine` is `'custom'`; must contain `%s`. */
+  searchEngineCustom: string
+  /** When false the mini-browser records nothing it visits. */
+  historyEnabled: boolean
+  /** Entries older than this are pruned. 0 keeps them until cleared by hand. */
+  historyRetentionDays: number
 }
 
 /* --------------------------------------------------------------------- probe */
@@ -154,6 +165,31 @@ export interface HttpContext {
   headers?: Record<string, string>
   /** Path to a temporary Netscape cookie jar exported from the browser session. */
   cookieFile?: string
+}
+
+/* --------------------------------------------------- favorites and history */
+
+/** A site the user pinned to the homepage. */
+export interface Favorite {
+  id: string
+  url: string
+  title: string
+  /** Stored rather than re-parsed: the renderer picks the tile mark from it. */
+  host: string
+  createdAt: number
+}
+
+/**
+ * One visited page. Keyed by URL rather than by visit, so revisiting a page bumps
+ * an existing row instead of stacking duplicates the way a raw visit log would.
+ */
+export interface HistoryEntry {
+  id: string
+  url: string
+  title: string
+  host: string
+  visitCount: number
+  lastVisitedAt: number
 }
 
 /* ----------------------------------------------------------------- downloads */
@@ -341,6 +377,16 @@ export const IPC = {
   tabsGoHome: 'tabs:go-home',
   tabsState: 'tabs:state',
 
+  favoritesList: 'favorites:list',
+  favoritesAdd: 'favorites:add',
+  favoritesRemove: 'favorites:remove',
+  favoritesChanged: 'favorites:changed',
+
+  historyList: 'history:list',
+  historyRemove: 'history:remove',
+  historyClear: 'history:clear',
+  historyChanged: 'history:changed',
+
   mediaProbe: 'media:probe',
   mediaDownload: 'media:download',
 
@@ -392,6 +438,17 @@ export interface DownloadiApi {
     goHome(tabId: string): Promise<void>
     list(): Promise<TabsState>
   }
+  favorites: {
+    list(): Promise<Favorite[]>
+    /** Adding a URL already pinned is a no-op, so callers can treat it as a set. */
+    add(url: string, title?: string): Promise<Favorite[]>
+    remove(id: string): Promise<Favorite[]>
+  }
+  history: {
+    list(limit?: number): Promise<HistoryEntry[]>
+    remove(id: string): Promise<HistoryEntry[]>
+    clear(): Promise<HistoryEntry[]>
+  }
   media: {
     /** Probes one sniffed URL, with the page's headers and cookies attached. */
     probe(tabId: string, mediaId: string): Promise<ProbeResponse>
@@ -415,6 +472,8 @@ export interface DownloadiApi {
     downloadError(cb: (e: DownloadErrorEvent) => void): () => void
     tabsState(cb: (state: TabsState) => void): () => void
     settingsChanged(cb: (s: Settings) => void): () => void
+    favoritesChanged(cb: (favorites: Favorite[]) => void): () => void
+    historyChanged(cb: (history: HistoryEntry[]) => void): () => void
     themeChanged(cb: (dark: boolean) => void): () => void
   }
 }

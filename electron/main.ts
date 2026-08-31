@@ -5,6 +5,7 @@ import log from './log'
 import { createMainWindow, getMainWindow } from './windows/mainWindow'
 import { buildAppMenu } from './windows/appMenu'
 import { destroyTabs, initTabs } from './browser/tabs'
+import { initLibrary } from './browser/library'
 import { installMediaSniffer } from './browser/mediaSniffer'
 import { sweepCookieJars } from './browser/cookieJar'
 import { registerIpcHandlers } from './ipc/handlers'
@@ -60,6 +61,9 @@ async function bootstrap(): Promise<void> {
   initTabs()
   buildAppMenu()
   registerIpcHandlers()
+  // Expires history entries past their retention window, and re-runs that prune
+  // whenever the retention setting changes.
+  initLibrary()
 
   // A crash between writing a cookie jar and finishing its download must not
   // leave live session cookies on disk.

@@ -34,3 +34,38 @@ export const SITES: Site[] = [
   { id: 'bandcamp', name: 'Bandcamp', url: 'https://bandcamp.com', color: '#629AA9', group: 'paste' },
   { id: 'mixcloud', name: 'Mixcloud', url: 'https://www.mixcloud.com', color: '#5000FF', group: 'paste' },
 ]
+
+/** Deterministic hue, so a pinned site keeps the same tile colour across launches. */
+function hueFor(text: string): number {
+  let hash = 0
+  for (let i = 0; i < text.length; i += 1) hash = (Math.imul(hash, 31) + text.charCodeAt(i)) | 0
+  return Math.abs(hash) % 360
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '')
+  } catch {
+    return url.replace(/^https?:\/\//, '').split('/')[0] ?? url
+  }
+}
+
+/**
+ * Projects an arbitrary URL (a favorite, a history row) onto the `Site` shape the
+ * tiles render, reusing a hand-authored brand mark when the host is one we know.
+ * Unknown hosts get a lettered tile in a hue derived from the host — stable, and
+ * no remote favicon fetch, which the app avoids everywhere else for the same
+ * privacy and CSP reasons.
+ */
+export function siteForUrl(url: string, title?: string): Site {
+  const host = hostOf(url)
+  const known = SITES.find((s) => host === hostOf(s.url) || host.endsWith(`.${hostOf(s.url)}`))
+  if (known) return { ...known, url, name: title?.trim() || known.name }
+  return {
+    id: `url:${host}`,
+    name: title?.trim() || host,
+    url,
+    color: `hsl(${hueFor(host)} 62% 52%)`,
+    group: 'browse',
+  }
+}

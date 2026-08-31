@@ -10,9 +10,10 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { AlertTriangle, ArrowRight, Link2, Loader2 } from 'lucide-react'
 import type { QualityOption } from '../../shared/types'
 import { GlassButton } from './GlassButton'
+import { HistoryList } from './HistoryList'
 import { QualityMenu } from './QualityMenu'
-import { SiteMark } from './SiteIcons'
-import { SITES, type Site } from '../lib/sites'
+import { SiteGrid, SiteTile } from './SiteTile'
+import { SITES, siteForUrl } from '../lib/sites'
 import { useStore } from '../store/useStore'
 
 export function HomePage() {
@@ -23,6 +24,8 @@ export function HomePage() {
   const clearPaste = useStore((s) => s.clearPaste)
   const openSite = useStore((s) => s.openSite)
   const openOverlay = useStore((s) => s.openOverlay)
+  const favorites = useStore((s) => s.favorites)
+  const removeFavorite = useStore((s) => s.removeFavorite)
 
   const [value, setValue] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -188,95 +191,32 @@ export function HomePage() {
           </AnimatePresence>
         </div>
 
-        <SiteGrid title={t('home.browse')} sites={browse} onOpen={(s) => void openSite(s.url)} />
+        {favorites.length > 0 && (
+          <SiteGrid title={t('favorites.title')}>
+            {favorites.map((favorite) => (
+              <SiteTile
+                key={favorite.id}
+                site={siteForUrl(favorite.url, favorite.title)}
+                label={favorite.title || favorite.host}
+                removeLabel={t('favorites.remove')}
+                onOpen={() => void openSite(favorite.url)}
+                onRemove={() => void removeFavorite(favorite.id)}
+              />
+            ))}
+          </SiteGrid>
+        )}
+
+        <SiteGrid
+          title={t('home.browse')}
+          hint={favorites.length === 0 ? t('favorites.hint') : undefined}
+        >
+          {browse.map((site) => (
+            <SiteTile key={site.id} site={site} onOpen={(s) => void openSite(s.url)} />
+          ))}
+        </SiteGrid>
+
+        <HistoryList />
       </div>
     </div>
-  )
-}
-
-function SiteGrid({
-  title,
-  hint,
-  sites,
-  onOpen,
-}: {
-  title: string
-  hint?: string
-  sites: Site[]
-  onOpen(site: Site): void
-}) {
-  return (
-    <section style={{ marginBlockEnd: 28 }}>
-      <h2
-        style={{
-          margin: '0 0 2px',
-          fontSize: 11,
-          fontWeight: 600,
-          textTransform: 'uppercase',
-          letterSpacing: 0.5,
-          color: 'rgb(var(--ink-faint))',
-        }}
-      >
-        {title}
-      </h2>
-      {hint && (
-        <p style={{ margin: '0 0 10px', fontSize: 11.5, color: 'rgb(var(--ink-faint))' }}>{hint}</p>
-      )}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(86px, 1fr))',
-          gap: 10,
-          marginBlockStart: hint ? 0 : 10,
-        }}
-      >
-        {sites.map((site) => (
-          <SiteTile key={site.id} site={site} onOpen={onOpen} />
-        ))}
-      </div>
-    </section>
-  )
-}
-
-function SiteTile({ site, onOpen }: { site: Site; onOpen(site: Site): void }) {
-  return (
-    <motion.button
-      type="button"
-      onClick={() => onOpen(site)}
-      whileHover={{ y: -2 }}
-      whileTap={{ scale: 0.95 }}
-      transition={{ type: 'spring', stiffness: 500, damping: 30 }}
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        gap: 8,
-        padding: '14px 6px 11px',
-        border: '1px solid var(--control-border)',
-        borderRadius: 'var(--glass-radius-lg)',
-        background: 'var(--control-bg)',
-        backdropFilter: 'blur(14px) saturate(160%)',
-        WebkitBackdropFilter: 'blur(14px) saturate(160%)',
-        color: 'rgb(var(--ink))',
-        font: 'inherit',
-        cursor: 'default',
-      }}
-      title={site.url}
-    >
-      <span
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          width: 42,
-          height: 42,
-          borderRadius: 13,
-          background: `color-mix(in srgb, ${site.color} 16%, transparent)`,
-        }}
-      >
-        <SiteMark site={site} />
-      </span>
-      <span style={{ fontSize: 11.5, fontWeight: 500, textAlign: 'center' }}>{site.name}</span>
-    </motion.button>
   )
 }

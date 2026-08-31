@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { CheckCircle2, Folder, XCircle } from 'lucide-react'
 import type { AppInfo, Settings, YtdlpUpdateStatus } from '../../shared/types'
+import { SEARCH_ENGINES } from '../../shared/searchEngines'
 import { GlassButton } from './GlassButton'
 import { Popover, PopoverHeader } from './Popover'
 import { useStore } from '../store/useStore'
@@ -109,6 +110,34 @@ export function SettingsPanel() {
             </select>
           </Row>
 
+          <Row label={t('settings.searchEngine')}>
+            <select
+              className="gfield"
+              style={{ width: 150 }}
+              value={settings.searchEngine}
+              onChange={(e) => update('searchEngine', e.target.value as Settings['searchEngine'])}
+            >
+              {SEARCH_ENGINES.map((engine) => (
+                <option key={engine.id} value={engine.id}>
+                  {engine.name}
+                </option>
+              ))}
+              <option value="custom">{t('settings.searchEngineCustom')}</option>
+            </select>
+          </Row>
+
+          {settings.searchEngine === 'custom' && (
+            <Row label={t('settings.searchTemplate')} hint={t('settings.searchTemplateHint')}>
+              <input
+                className="gfield"
+                style={{ width: 170, direction: 'ltr' }}
+                placeholder="https://example.com/search?q=%s"
+                value={settings.searchEngineCustom}
+                onChange={(e) => update('searchEngineCustom', e.target.value)}
+              />
+            </Row>
+          )}
+
           <Row label={t('settings.language')}>
             <select
               className="gfield"
@@ -144,6 +173,32 @@ export function SettingsPanel() {
             checked={settings.downloadSubtitles}
             onChange={(v) => update('downloadSubtitles', v)}
           />
+        </Section>
+
+        <Section title={t('settings.history')}>
+          <Toggle
+            label={t('settings.historyEnabled')}
+            checked={settings.historyEnabled}
+            onChange={(v) => update('historyEnabled', v)}
+          />
+
+          <Row label={t('settings.historyRetention')} hint={t('settings.historyRetentionHint')}>
+            <select
+              className="gfield"
+              style={{ width: 150 }}
+              value={String(settings.historyRetentionDays)}
+              onChange={(e) => update('historyRetentionDays', Number(e.target.value))}
+            >
+              <option value="1">{t('settings.retentionDays', { count: 1 })}</option>
+              <option value="7">{t('settings.retentionDays', { count: 7 })}</option>
+              <option value="30">{t('settings.retentionDays', { count: 30 })}</option>
+              <option value="90">{t('settings.retentionDays', { count: 90 })}</option>
+              <option value="365">{t('settings.retentionDays', { count: 365 })}</option>
+              <option value="0">{t('settings.retentionForever')}</option>
+            </select>
+          </Row>
+
+          <ClearHistoryRow />
         </Section>
 
         <Section title={t('settings.advanced')}>
@@ -237,6 +292,35 @@ export function SettingsPanel() {
         </Section>
       </div>
     </Popover>
+  )
+}
+
+/**
+ * The same clear the homepage offers, repeated here because Settings is where a
+ * user goes looking for it once the homepage list is already long.
+ */
+function ClearHistoryRow() {
+  const { t } = useTranslation()
+  const count = useStore((s) => s.history.length)
+  const clearHistory = useStore((s) => s.clearHistory)
+
+  return (
+    <div
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+        paddingBlock: 5,
+      }}
+    >
+      <span style={{ fontSize: 12.5, color: 'rgb(var(--ink-dim))' }}>
+        {t('settings.historyCount', { count })}
+      </span>
+      <GlassButton variant="danger" disabled={count === 0} onClick={() => void clearHistory()}>
+        {t('history.clear')}
+      </GlassButton>
+    </div>
   )
 }
 

@@ -108,7 +108,20 @@
     "upToDate": "yt-dlp is up to date",
     "updateAvailable": "Update available: {{version}}",
     "update": "Update",
-    "updating": "Updating…"
+    "updating": "Updating…",
+    "searchEngine": "Search engine",
+    "searchEngineCustom": "Custom…",
+    "searchTemplate": "Search URL",
+    "searchTemplateHint": "Use %s where the search words should go.",
+    "history": "History",
+    "historyEnabled": "Remember pages I visit",
+    "historyRetention": "Keep history for",
+    "historyRetentionHint": "Older pages are forgotten automatically.",
+    "retentionDays_one": "1 day",
+    "retentionDays_other": "{{count}} days",
+    "retentionForever": "Until I clear it",
+    "historyCount_one": "1 page remembered",
+    "historyCount_other": "{{count}} pages remembered"
   },
   "errors": {
     "title": "Can't download this",
@@ -123,5 +136,20 @@
     "browse": "Browse and download",
     "pasteSites": "Paste the share link",
     "pasteSitesHint": "These work best by pasting a link above."
+  },
+  "favorites": {
+    "title": "Favorites",
+    "add": "Add to favorites",
+    "remove": "Remove from favorites",
+    "hint": "Tip: while browsing, tap ★ in the toolbar to pin a site here."
+  },
+  "history": {
+    "title": "Recently visited",
+    "clear": "Clear",
+    "remove": "Forget this page",
+    "empty": "Pages you visit will show up here.",
+    "showMore_one": "Show 1 more",
+    "showMore_other": "Show {{count}} more",
+    "showLess": "Show less"
   }
 }

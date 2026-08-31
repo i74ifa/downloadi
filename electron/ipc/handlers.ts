@@ -16,6 +16,7 @@ import { contextFor, probeSniffed } from '../ytdlp/sniffedProbe'
 import { writeCookieJar } from '../browser/cookieJar'
 import { isProbablyMediaPage } from '../ytdlp/extractors'
 import * as tabs from '../browser/tabs'
+import * as library from '../browser/library'
 import * as queue from '../queue/queueManager'
 import { getSettings, onSettingsChanged, setSettings } from '../settings/store'
 import { getMainWindow, sendToRenderer } from '../windows/mainWindow'
@@ -98,7 +99,11 @@ function scheduleAutoProbe(tabId: string, url: string): void {
 }
 
 export function registerIpcHandlers(): void {
-  tabs.setNavigationListener(scheduleAutoProbe)
+  tabs.setNavigationListener((tabId, url) => {
+    library.recordVisit(url, tabs.getTabTitle(tabId))
+    scheduleAutoProbe(tabId, url)
+  })
+  tabs.setTitleListener((_tabId, url, title) => library.updateVisitTitle(url, title))
   tabs.setTabClosedListener(forgetTab)
 
   onSettingsChanged((settings) => sendToRenderer(IPC.settingsChanged, settings))
@@ -185,6 +190,18 @@ export function registerIpcHandlers(): void {
   ipcMain.handle(IPC.tabsActivate, (_e, tabId: string) => tabs.activateTab(tabId))
   ipcMain.handle(IPC.tabsGoHome, (_e, tabId: string) => tabs.goHome(tabId))
   ipcMain.handle(IPC.tabsList, () => tabs.tabsState())
+
+  /* ------------------------------------------------------ favorites & history */
+
+  ipcMain.handle(IPC.favoritesList, () => library.listFavorites())
+  ipcMain.handle(IPC.favoritesAdd, (_e, url: string, title?: string) =>
+    library.addFavorite(url, title),
+  )
+  ipcMain.handle(IPC.favoritesRemove, (_e, id: string) => library.removeFavorite(id))
+
+  ipcMain.handle(IPC.historyList, (_e, limit?: number) => library.listHistory(limit ?? 200))
+  ipcMain.handle(IPC.historyRemove, (_e, id: string) => library.removeHistory(id))
+  ipcMain.handle(IPC.historyClear, () => library.clearHistory())
 
   /* ----------------------------------------------------------- sniffed media */
 

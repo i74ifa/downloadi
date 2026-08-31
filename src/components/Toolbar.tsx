@@ -7,12 +7,20 @@ import {
   Loader2,
   RotateCw,
   Settings as SettingsIcon,
+  Star,
   X,
 } from 'lucide-react'
 import { AddressBar } from './AddressBar'
 import { GlassButton } from './GlassButton'
 import { TabStrip } from './TabStrip'
-import { selectActiveCount, selectActiveProbe, selectActiveTab, selectView, useStore } from '../store/useStore'
+import {
+  selectActiveCount,
+  selectActiveFavorite,
+  selectActiveProbe,
+  selectActiveTab,
+  selectView,
+  useStore,
+} from '../store/useStore'
 
 /**
  * Window chrome. On macOS the traffic lights are inset into this strip, so the
@@ -104,6 +112,8 @@ export function Toolbar() {
 
         <AddressBar />
 
+        <FavoriteToggle />
+
         <DownloadTrigger onClick={() => toggle('formats')} />
 
         <GlassButton
@@ -126,6 +136,39 @@ export function Toolbar() {
         </GlassButton>
       </div>
     </header>
+  )
+}
+
+/**
+ * Pins the page in view to the homepage grid. Hidden on the homepage itself,
+ * where there is no page to pin — the star would have nothing to act on.
+ */
+function FavoriteToggle() {
+  const { t } = useTranslation()
+  const tab = useStore(selectActiveTab)
+  const view = useStore(selectView)
+  const favorite = useStore(selectActiveFavorite)
+  const toggleFavorite = useStore((s) => s.toggleFavorite)
+
+  const url = tab?.url ?? ''
+  if (view !== 'browser' || !/^https?:/.test(url)) return null
+
+  const label = favorite ? t('favorites.remove') : t('favorites.add')
+
+  return (
+    <GlassButton
+      icon
+      aria-label={label}
+      aria-pressed={favorite !== null}
+      title={label}
+      onClick={() => void toggleFavorite(url, tab?.title)}
+    >
+      <Star
+        size={15}
+        fill={favorite ? 'currentColor' : 'none'}
+        style={favorite ? { color: 'rgb(var(--accent))' } : undefined}
+      />
+    </GlassButton>
   )
 }
 

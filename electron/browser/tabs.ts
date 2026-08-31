@@ -18,7 +18,9 @@ import { WebContentsView, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
 import type { ProbeState, Rect, SniffedMedia, TabSummary, TabsState } from '../../shared/types'
 import { IPC } from '../../shared/types'
+import { buildSearchUrl } from '../../shared/searchEngines'
 import log from '../log'
+import { getSettings } from '../settings/store'
 import { mediaRank } from './mediaMatch'
 import { getMainWindow, sendToRenderer } from '../windows/mainWindow'
 
@@ -56,9 +58,18 @@ let surfaceVisible = true
 
 let onNavigated: ((tabId: string, url: string) => void) | null = null
 let onTabClosed: ((tabId: string) => void) | null = null
+let onTitled: ((tabId: string, url: string, title: string) => void) | null = null
 
 export function setNavigationListener(listener: (tabId: string, url: string) => void): void {
   onNavigated = listener
+}
+
+/**
+ * The title lands after the navigation that history already recorded, so this is
+ * a separate hook rather than something derivable from `did-navigate`.
+ */
+export function setTitleListener(listener: (tabId: string, url: string, title: string) => void): void {
+  onTitled = listener
 }
 
 /** Lets the probe scheduler drop the per-tab timer/token it holds for a tab. */
@@ -185,7 +196,10 @@ function createView(tabId: string): WebContentsView {
   // are per-event, so a union of names does not typecheck.
   wc.on('did-start-loading', () => pushTabs())
   wc.on('did-stop-loading', () => pushTabs())
-  wc.on('page-title-updated', () => pushTabs())
+  wc.on('page-title-updated', (_e, title) => {
+    pushTabs()
+    if (!wc.isDestroyed()) onTitled?.(tabId, wc.getURL(), title)
+  })
 
   wc.on('page-favicon-updated', (_e, favicons) => {
     const tab = tabs.get(tabId)
@@ -355,14 +369,19 @@ export function navigate(tabId: string, input: string): void {
   pushTabs()
 }
 
-/** Treats bare words as a search and bare hosts as https. */
+/**
+ * Treats bare words as a search and bare hosts as https. The search fallback goes
+ * through the engine configured in settings, so this reads settings rather than
+ * taking a parameter — every call site would otherwise have to thread it.
+ */
 export function toUrl(input: string): string {
   const trimmed = input.trim()
   if (!trimmed) return 'about:blank'
   if (/^https?:\/\//i.test(trimmed)) return trimmed
   if (/^[\w-]+(\.[\w-]+)+([/?#].*)?$/.test(trimmed)) return `https://${trimmed}`
   if (/^localhost(:\d+)?([/?#].*)?$/.test(trimmed)) return `http://${trimmed}`
-  return `https://duckduckgo.com/?q=${encodeURIComponent(trimmed)}`
+  const { searchEngine, searchEngineCustom } = getSettings()
+  return buildSearchUrl(trimmed, searchEngine, searchEngineCustom)
 }
 
 export function goBack(tabId: string): void {

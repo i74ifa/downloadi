@@ -6,6 +6,8 @@
 import { create } from 'zustand'
 import type {
   DownloadItem,
+  Favorite,
+  HistoryEntry,
   ProbeFailure,
   ProbeState,
   ProbeSuccess,
@@ -39,6 +41,9 @@ interface AppState {
   /** Per-tab probe state, keyed by tab id — a background tab probes too. */
   probes: Record<string, ProbeState>
   downloads: DownloadItem[]
+  favorites: Favorite[]
+  /** Newest visit first, capped by main — never the whole file. */
+  history: HistoryEntry[]
   paste: PasteProbe
   overlay: OverlayKind
   /** Bitmap of the page, shown while the native view is detached. */
@@ -52,6 +57,14 @@ interface AppState {
   upsertDownload(item: DownloadItem): void
   patchDownload(id: string, patch: Partial<DownloadItem>): void
   setDownloads(items: DownloadItem[]): void
+  setFavorites(items: Favorite[]): void
+  setHistory(items: HistoryEntry[]): void
+  addFavorite(url: string, title?: string): Promise<void>
+  removeFavorite(id: string): Promise<void>
+  /** Pins the page if it isn't pinned, unpins it if it is. */
+  toggleFavorite(url: string, title?: string): Promise<void>
+  removeHistory(id: string): Promise<void>
+  clearHistory(): Promise<void>
   openOverlay(kind: Exclude<OverlayKind, 'none'>): Promise<void>
   closeOverlay(): Promise<void>
   goHome(): Promise<void>
@@ -75,6 +88,20 @@ export const EMPTY_PROBE: ProbeState = {
 
 const EMPTY_PASTE: PasteProbe = { url: '', status: 'idle', result: null, error: null }
 
+/**
+ * Mirrors the canonicalisation main applies before storing a favorite — without
+ * it a URL carrying a `#fragment` would never match its own pinned entry.
+ */
+function normalizeUrl(url: string): string {
+  try {
+    const parsed = new URL(url)
+    parsed.hash = ''
+    return parsed.toString()
+  } catch {
+    return url.trim()
+  }
+}
+
 /** Stable id so a second paste supersedes the first probe in the main process. */
 const PASTE_REQUEST_ID = 'paste'
 
@@ -85,6 +112,8 @@ export const useStore = create<AppState>((set, get) => ({
   activeTabId: '',
   probes: {},
   downloads: [],
+  favorites: [],
+  history: [],
   paste: EMPTY_PASTE,
   overlay: 'none',
   snapshot: null,
@@ -126,6 +155,32 @@ export const useStore = create<AppState>((set, get) => ({
     })),
 
   setDownloads: (downloads) => set({ downloads }),
+
+  setFavorites: (favorites) => set({ favorites }),
+
+  setHistory: (history) => set({ history }),
+
+  addFavorite: async (url, title) => {
+    set({ favorites: await window.downloadi.favorites.add(url, title) })
+  },
+
+  removeFavorite: async (id) => {
+    set({ favorites: await window.downloadi.favorites.remove(id) })
+  },
+
+  toggleFavorite: async (url, title) => {
+    const existing = get().favorites.find((f) => f.url === normalizeUrl(url))
+    if (existing) await get().removeFavorite(existing.id)
+    else await get().addFavorite(url, title)
+  },
+
+  removeHistory: async (id) => {
+    set({ history: await window.downloadi.history.remove(id) })
+  },
+
+  clearHistory: async () => {
+    set({ history: await window.downloadi.history.clear() })
+  },
 
   /**
    * Opening a popover detaches the native browser view (it would otherwise paint
@@ -196,12 +251,22 @@ export const useStore = create<AppState>((set, get) => ({
   clearPaste: () => set({ paste: EMPTY_PASTE }),
 
   init: async () => {
-    const [settings, downloads, tabs] = await Promise.all([
+    const [settings, downloads, tabs, favorites, history] = await Promise.all([
       window.downloadi.settings.get(),
       window.downloadi.downloads.list(),
       window.downloadi.tabs.list(),
+      window.downloadi.favorites.list(),
+      window.downloadi.history.list(),
     ])
-    set({ settings, downloads, tabs: tabs.tabs, activeTabId: tabs.activeTabId, ready: true })
+    set({
+      settings,
+      downloads,
+      favorites,
+      history,
+      tabs: tabs.tabs,
+      activeTabId: tabs.activeTabId,
+      ready: true,
+    })
   },
 }))
 
@@ -214,6 +279,8 @@ export function bindIpc(): () => void {
     api.on.tabsState((state) => store().setTabs(state)),
     api.on.probeState((e) => store().setProbe(e.tabId, e.probe)),
     api.on.settingsChanged((settings) => store().setSettings(settings)),
+    api.on.favoritesChanged((favorites) => store().setFavorites(favorites)),
+    api.on.historyChanged((history) => store().setHistory(history)),
     api.on.themeChanged((dark) => store().setDark(dark)),
     api.on.downloadAdded((item) => store().upsertDownload(item)),
     api.on.downloadUpdated((item) => store().upsertDownload(item)),
@@ -249,6 +316,14 @@ export function selectActiveProbe(state: AppState): ProbeState {
 /** The homepage is per-tab, so which surface shows follows the active tab. */
 export function selectView(state: AppState): ViewMode {
   return selectActiveTab(state)?.home === false ? 'browser' : 'home'
+}
+
+/** The favorite matching the active tab's URL, or null — drives the star button. */
+export function selectActiveFavorite(state: AppState): Favorite | null {
+  const url = selectActiveTab(state)?.url
+  if (!url) return null
+  const normalized = normalizeUrl(url)
+  return state.favorites.find((f) => f.url === normalized) ?? null
 }
 
 /** Queue-level activity, used for the toolbar and OS badges. */

@@ -12,6 +12,8 @@ import type {
   DownloadItem,
   DownloadiApi,
   DownloadProgressEvent,
+  Favorite,
+  HistoryEntry,
   ProbeStatePush,
   QualityOption,
   Rect,
@@ -68,6 +70,16 @@ const api: DownloadiApi = {
     goHome: (tabId) => ipcRenderer.invoke(IPC.tabsGoHome, tabId),
     list: () => ipcRenderer.invoke(IPC.tabsList),
   },
+  favorites: {
+    list: () => ipcRenderer.invoke(IPC.favoritesList),
+    add: (url, title) => ipcRenderer.invoke(IPC.favoritesAdd, url, title),
+    remove: (id) => ipcRenderer.invoke(IPC.favoritesRemove, id),
+  },
+  history: {
+    list: (limit) => ipcRenderer.invoke(IPC.historyList, limit),
+    remove: (id) => ipcRenderer.invoke(IPC.historyRemove, id),
+    clear: () => ipcRenderer.invoke(IPC.historyClear),
+  },
   media: {
     probe: (tabId, mediaId) => ipcRenderer.invoke(IPC.mediaProbe, tabId, mediaId),
     download: (tabId, mediaId, option: QualityOption) =>
@@ -90,6 +102,8 @@ const api: DownloadiApi = {
     downloadError: (cb) => subscribe<DownloadErrorEvent>(IPC.downloadError, cb),
     tabsState: (cb) => subscribe<TabsState>(IPC.tabsState, cb),
     settingsChanged: (cb) => subscribe<Settings>(IPC.settingsChanged, cb),
+    favoritesChanged: (cb) => subscribe<Favorite[]>(IPC.favoritesChanged, cb),
+    historyChanged: (cb) => subscribe<HistoryEntry[]>(IPC.historyChanged, cb),
     themeChanged: (cb) => subscribe<boolean>(IPC.themeChanged, cb),
   },
 }

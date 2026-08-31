@@ -1,6 +1,7 @@
 import { app, nativeTheme } from 'electron'
 import Store from 'electron-store'
 import type { Settings } from '../../shared/types'
+import { DEFAULT_SEARCH_ENGINE, SEARCH_ENGINES } from '../../shared/searchEngines'
 import log from '../log'
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -20,6 +21,10 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   cookiesFromBrowser: '',
   proxy: '',
+  searchEngine: DEFAULT_SEARCH_ENGINE,
+  searchEngineCustom: '',
+  historyEnabled: true,
+  historyRetentionDays: 30,
 }
 
 const store = new Store<Settings>({
@@ -30,6 +35,12 @@ const store = new Store<Settings>({
 
 type Listener = (settings: Settings) => void
 const listeners = new Set<Listener>()
+
+/** `custom` is valid as a choice even though it has no built-in template. */
+const KNOWN_ENGINES = new Set<Settings['searchEngine']>([
+  ...SEARCH_ENGINES.map((e) => e.id),
+  'custom',
+])
 
 function clampInt(value: unknown, min: number, max: number, fallback: number): number {
   const n = Math.trunc(Number(value))
@@ -49,6 +60,9 @@ function sanitize(input: Settings): Settings {
       DEFAULT_SETTINGS.connectionsPerDownload,
     ),
     downloadDir: input.downloadDir || DEFAULT_SETTINGS.downloadDir,
+    searchEngine: KNOWN_ENGINES.has(input.searchEngine) ? input.searchEngine : DEFAULT_SEARCH_ENGINE,
+    // 0 means "keep until cleared"; anything else is clamped to a decade.
+    historyRetentionDays: clampInt(input.historyRetentionDays, 0, 3650, DEFAULT_SETTINGS.historyRetentionDays),
   }
 }
 

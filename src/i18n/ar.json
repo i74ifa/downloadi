@@ -108,7 +108,28 @@
     "upToDate": "yt-dlp محدّث",
     "updateAvailable": "يتوفر تحديث: {{version}}",
     "update": "تحديث",
-    "updating": "جارٍ التحديث…"
+    "updating": "جارٍ التحديث…",
+    "searchEngine": "محرك البحث",
+    "searchEngineCustom": "مخصص…",
+    "searchTemplate": "رابط البحث",
+    "searchTemplateHint": "استخدم %s في موضع كلمات البحث.",
+    "history": "السجل",
+    "historyEnabled": "تذكّر الصفحات التي أزورها",
+    "historyRetention": "الاحتفاظ بالسجل لمدة",
+    "historyRetentionHint": "تُحذف الصفحات الأقدم تلقائياً.",
+    "retentionDays_zero": "{{count}} يوم",
+    "retentionDays_one": "يوم واحد",
+    "retentionDays_two": "يومان",
+    "retentionDays_few": "{{count}} أيام",
+    "retentionDays_many": "{{count}} يوماً",
+    "retentionDays_other": "{{count}} يوم",
+    "retentionForever": "حتى أمسحه بنفسي",
+    "historyCount_zero": "لا توجد صفحات محفوظة",
+    "historyCount_one": "صفحة واحدة محفوظة",
+    "historyCount_two": "صفحتان محفوظتان",
+    "historyCount_few": "{{count}} صفحات محفوظة",
+    "historyCount_many": "{{count}} صفحة محفوظة",
+    "historyCount_other": "{{count}} صفحة محفوظة"
   },
   "errors": {
     "title": "تعذّر التنزيل",
@@ -123,5 +144,24 @@
     "browse": "تصفّح ونزّل",
     "pasteSites": "الصق رابط المشاركة",
     "pasteSitesHint": "هذه المواقع تعمل بشكل أفضل بلصق الرابط أعلاه."
+  },
+  "favorites": {
+    "title": "المفضلة",
+    "add": "إضافة إلى المفضلة",
+    "remove": "إزالة من المفضلة",
+    "hint": "أثناء التصفح، اضغط ★ في شريط الأدوات لتثبيت الموقع هنا."
+  },
+  "history": {
+    "title": "تمت زيارتها مؤخراً",
+    "clear": "مسح",
+    "remove": "نسيان هذه الصفحة",
+    "empty": "ستظهر هنا الصفحات التي تزورها.",
+    "showMore_zero": "عرض المزيد",
+    "showMore_one": "عرض صفحة أخرى",
+    "showMore_two": "عرض صفحتين أخريين",
+    "showMore_few": "عرض {{count}} صفحات أخرى",
+    "showMore_many": "عرض {{count}} صفحة أخرى",
+    "showMore_other": "عرض {{count}} صفحة أخرى",
+    "showLess": "عرض أقل"
   }
 }
