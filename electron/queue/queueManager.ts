@@ -25,6 +25,7 @@ import { sendToRenderer } from '../windows/mainWindow'
 import { getSettings } from '../settings/store'
 import { describeFailure, startDownload, type RunningDownload } from '../ytdlp/download'
 import { updateBadge } from '../badge'
+import { discardCookieJar } from '../browser/cookieJar'
 
 const items = new Map<string, DownloadItem>()
 const running = new Map<string, RunningDownload>()
@@ -82,6 +83,9 @@ export async function enqueue(req: StartDownloadRequest): Promise<string> {
     destination,
     error: null,
     engine: 'native',
+    kind: req.kind,
+    source: req.source ?? 'extractor',
+    http: req.http ?? null,
     createdAt: Date.now(),
     startedAt: null,
     completedAt: null,
@@ -113,10 +117,15 @@ function launch(item: DownloadItem): void {
     url: item.url,
     selector: item.selector,
     qualityLabel: item.qualityLabel,
-    kind: item.qualityLabel.toLowerCase().includes('audio') ? 'audio' : 'video',
+    // Read off the item rather than re-derived from the label: the old code
+    // tested whether the English `qualityLabel` contained "audio", which is
+    // wrong under the Arabic UI and broke on retry.
+    kind: item.kind,
     title: item.title,
     thumbnail: item.thumbnail,
     destination: item.destination,
+    source: item.source,
+    http: item.http ?? undefined,
   }
 
   let result: ReturnType<typeof startDownload>
@@ -190,6 +199,14 @@ function launch(item: DownloadItem): void {
   refreshBadge()
 }
 
+/** Drops the temporary cookie jar a sniffed download was given, once for good. */
+async function releaseCookieJar(item: DownloadItem): Promise<void> {
+  const file = item.http?.cookieFile
+  if (!file) return
+  item.http = { ...item.http, cookieFile: undefined }
+  await discardCookieJar(file)
+}
+
 function finalize(item: DownloadItem, code: number | null, canceled: boolean, stderr: string): void {
   if (canceled) {
     // A pause request already moved the item to `paused`; don't stomp it.
@@ -200,6 +217,7 @@ function finalize(item: DownloadItem, code: number | null, canceled: boolean, st
       // Paused downloads keep their .part files — that is what lets them resume.
       // A cancelled one would otherwise orphan them in the user's folder forever.
       void discardPartials(item.id)
+      void releaseCookieJar(item)
     }
     emitUpdate(item)
     return
@@ -207,6 +225,7 @@ function finalize(item: DownloadItem, code: number | null, canceled: boolean, st
 
   if (code === 0) {
     partialPaths.delete(item.id)
+    void releaseCookieJar(item)
     item.status = 'completed'
     item.percent = 100
     item.speedBps = null
@@ -219,6 +238,9 @@ function finalize(item: DownloadItem, code: number | null, canceled: boolean, st
     return
   }
 
+  // The jar is deliberately kept on error: retry re-uses this same request
+  // context, and a login-gated source would fail again without it. The startup
+  // sweep bounds how long it can survive.
   item.status = 'error'
   item.error = describeFailure(stderr)
   item.speedBps = null
@@ -379,13 +401,16 @@ export function remove(id: string): boolean {
   removeFromWaiting(id)
   items.delete(id)
   partialPaths.delete(id)
+  void releaseCookieJar(item)
   refreshBadge()
   return true
 }
 
 export function clearFinished(): void {
   for (const [id, item] of [...items.entries()]) {
-    if (!ACTIVE.includes(item.status)) items.delete(id)
+    if (ACTIVE.includes(item.status)) continue
+    items.delete(id)
+    void releaseCookieJar(item)
   }
   refreshBadge()
 }

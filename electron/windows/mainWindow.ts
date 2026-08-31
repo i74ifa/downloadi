@@ -3,9 +3,6 @@ import { BrowserWindow, nativeTheme, shell } from 'electron'
 import { IPC } from '../../shared/types'
 import log from '../log'
 
-/** Height of the custom React toolbar; the browser view starts below it. */
-export const CHROME_HEIGHT = 88
-
 let mainWindow: BrowserWindow | null = null
 
 function devServerUrl(): string | undefined {

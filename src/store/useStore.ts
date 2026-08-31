@@ -1,27 +1,28 @@
 /**
- * Renderer-side mirror of main-process state. The queue itself lives in main;
- * this store only reflects what IPC pushes, plus purely visual state (which
- * popover is open, the page snapshot behind it).
+ * Renderer-side mirror of main-process state. The tabs, the queue and the probe
+ * results all live in main; this store only reflects what IPC pushes, plus
+ * purely visual state (which popover is open, the page snapshot behind it).
  */
 import { create } from 'zustand'
 import type {
-  BrowserState,
   DownloadItem,
   ProbeFailure,
   ProbeState,
   ProbeSuccess,
   Settings,
+  TabSummary,
+  TabsState,
 } from '../../shared/types'
 
 export type OverlayKind = 'none' | 'downloads' | 'formats' | 'settings'
 
-/** Which surface fills the area below the toolbar. */
+/** Which surface fills the area below the toolbar. Derived from the active tab. */
 export type ViewMode = 'home' | 'browser'
 
 /**
- * Probe of a URL the user pasted on the homepage. Kept separate from `probe`
- * (the automatic probe of the open page) so the two can never overwrite each
- * other — pasting a link must not disturb whatever the mini-browser has found.
+ * Probe of a URL the user pasted on the homepage. Kept separate from the per-tab
+ * probes so the two can never overwrite each other — pasting a link must not
+ * disturb whatever the mini-browser has found.
  */
 export interface PasteProbe {
   url: string
@@ -33,10 +34,11 @@ export interface PasteProbe {
 interface AppState {
   ready: boolean
   settings: Settings | null
-  browser: BrowserState
-  probe: ProbeState
+  tabs: TabSummary[]
+  activeTabId: string
+  /** Per-tab probe state, keyed by tab id — a background tab probes too. */
+  probes: Record<string, ProbeState>
   downloads: DownloadItem[]
-  view: ViewMode
   paste: PasteProbe
   overlay: OverlayKind
   /** Bitmap of the page, shown while the native view is detached. */
@@ -45,8 +47,8 @@ interface AppState {
 
   setSettings(settings: Settings): void
   patchSettings(patch: Partial<Settings>): Promise<void>
-  setBrowser(state: BrowserState): void
-  setProbe(state: ProbeState): void
+  setTabs(state: TabsState): void
+  setProbe(tabId: string, probe: ProbeState): void
   upsertDownload(item: DownloadItem): void
   patchDownload(id: string, patch: Partial<DownloadItem>): void
   setDownloads(items: DownloadItem[]): void
@@ -54,22 +56,23 @@ interface AppState {
   closeOverlay(): Promise<void>
   goHome(): Promise<void>
   openSite(url: string): Promise<void>
+  newTab(): Promise<void>
+  closeTab(tabId: string): Promise<void>
+  activateTab(tabId: string): Promise<void>
   runPasteProbe(url: string): Promise<void>
   clearPaste(): void
   setDark(dark: boolean): void
   init(): Promise<void>
 }
 
-const EMPTY_BROWSER: BrowserState = {
+export const EMPTY_PROBE: ProbeState = {
   url: '',
-  title: '',
-  canGoBack: false,
-  canGoForward: false,
-  isLoading: false,
-  favicon: null,
+  status: 'idle',
+  result: null,
+  error: null,
+  media: [],
 }
 
-const EMPTY_PROBE: ProbeState = { url: '', status: 'idle', result: null, error: null }
 const EMPTY_PASTE: PasteProbe = { url: '', status: 'idle', result: null, error: null }
 
 /** Stable id so a second paste supersedes the first probe in the main process. */
@@ -78,10 +81,10 @@ const PASTE_REQUEST_ID = 'paste'
 export const useStore = create<AppState>((set, get) => ({
   ready: false,
   settings: null,
-  browser: EMPTY_BROWSER,
-  probe: EMPTY_PROBE,
+  tabs: [],
+  activeTabId: '',
+  probes: {},
   downloads: [],
-  view: 'home',
   paste: EMPTY_PASTE,
   overlay: 'none',
   snapshot: null,
@@ -94,8 +97,19 @@ export const useStore = create<AppState>((set, get) => ({
     set({ settings: next })
   },
 
-  setBrowser: (browser) => set({ browser }),
-  setProbe: (probe) => set({ probe }),
+  setTabs: ({ tabs, activeTabId }) =>
+    set((state) => {
+      // Drop probe state for tabs that no longer exist, so the map cannot grow
+      // for the lifetime of the session.
+      const live = new Set(tabs.map((t) => t.id))
+      const probes: Record<string, ProbeState> = {}
+      for (const [id, probe] of Object.entries(state.probes)) {
+        if (live.has(id)) probes[id] = probe
+      }
+      return { tabs, activeTabId, probes }
+    }),
+
+  setProbe: (tabId, probe) => set((state) => ({ probes: { ...state.probes, [tabId]: probe } })),
 
   upsertDownload: (item) =>
     set((state) => {
@@ -120,7 +134,7 @@ export const useStore = create<AppState>((set, get) => ({
   openOverlay: async (kind) => {
     if (get().overlay === kind) return
     if (get().overlay === 'none') {
-      const snapshot = (await window.downloadi.browser.setVisible(false)) as unknown as string | null
+      const snapshot = await window.downloadi.browser.setVisible(false)
       set({ snapshot })
     }
     set({ overlay: kind })
@@ -136,20 +150,33 @@ export const useStore = create<AppState>((set, get) => ({
   setDark: (isDark) => set({ isDark }),
 
   /**
-   * Returning home detaches the native view — it would otherwise paint over the
-   * homepage — and clears the page probe so the toolbar's Download button does
-   * not linger for a page that is no longer on screen.
+   * Home is per-tab, Safari-style. Main flips the tab's `home` flag, detaches the
+   * native view and clears that tab's probe, then pushes both back.
    */
   goHome: async () => {
-    if (get().view === 'home') return
-    set({ view: 'home', probe: EMPTY_PROBE, snapshot: null })
-    await window.downloadi.browser.setVisible(false)
+    const { activeTabId } = get()
+    if (!activeTabId) return
+    set({ snapshot: null })
+    await window.downloadi.tabs.goHome(activeTabId)
   },
 
   openSite: async (url) => {
-    set({ view: 'browser', paste: EMPTY_PASTE })
-    await window.downloadi.browser.setVisible(true)
-    await window.downloadi.browser.navigate(url)
+    const { activeTabId } = get()
+    if (!activeTabId) return
+    set({ paste: EMPTY_PASTE })
+    await window.downloadi.browser.navigate(activeTabId, url)
+  },
+
+  newTab: async () => {
+    await window.downloadi.tabs.create()
+  },
+
+  closeTab: async (tabId) => {
+    await window.downloadi.tabs.close(tabId)
+  },
+
+  activateTab: async (tabId) => {
+    await window.downloadi.tabs.activate(tabId)
   },
 
   runPasteProbe: async (url) => {
@@ -169,11 +196,12 @@ export const useStore = create<AppState>((set, get) => ({
   clearPaste: () => set({ paste: EMPTY_PASTE }),
 
   init: async () => {
-    const [settings, downloads] = await Promise.all([
+    const [settings, downloads, tabs] = await Promise.all([
       window.downloadi.settings.get(),
       window.downloadi.downloads.list(),
+      window.downloadi.tabs.list(),
     ])
-    set({ settings, downloads, ready: true })
+    set({ settings, downloads, tabs: tabs.tabs, activeTabId: tabs.activeTabId, ready: true })
   },
 }))
 
@@ -183,8 +211,8 @@ export function bindIpc(): () => void {
   const store = useStore.getState
 
   const unsubscribers = [
-    api.on.browserState((state) => store().setBrowser(state)),
-    api.on.probeState((state) => store().setProbe(state)),
+    api.on.tabsState((state) => store().setTabs(state)),
+    api.on.probeState((e) => store().setProbe(e.tabId, e.probe)),
     api.on.settingsChanged((settings) => store().setSettings(settings)),
     api.on.themeChanged((dark) => store().setDark(dark)),
     api.on.downloadAdded((item) => store().upsertDownload(item)),
@@ -206,6 +234,21 @@ export function bindIpc(): () => void {
   ]
 
   return () => unsubscribers.forEach((off) => off())
+}
+
+/* -------------------------------------------------------------- selectors */
+
+export function selectActiveTab(state: AppState): TabSummary | null {
+  return state.tabs.find((t) => t.id === state.activeTabId) ?? null
+}
+
+export function selectActiveProbe(state: AppState): ProbeState {
+  return state.probes[state.activeTabId] ?? EMPTY_PROBE
+}
+
+/** The homepage is per-tab, so which surface shows follows the active tab. */
+export function selectView(state: AppState): ViewMode {
+  return selectActiveTab(state)?.home === false ? 'browser' : 'home'
 }
 
 /** Queue-level activity, used for the toolbar and OS badges. */

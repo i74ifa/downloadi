@@ -3,7 +3,10 @@ import { fileURLToPath } from 'node:url'
 import { app, BrowserWindow } from 'electron'
 import log from './log'
 import { createMainWindow, getMainWindow } from './windows/mainWindow'
-import { createBrowserView, destroyBrowserView } from './browser/browserView'
+import { buildAppMenu } from './windows/appMenu'
+import { destroyTabs, initTabs } from './browser/tabs'
+import { installMediaSniffer } from './browser/mediaSniffer'
+import { sweepCookieJars } from './browser/cookieJar'
 import { registerIpcHandlers } from './ipc/handlers'
 import { applyStartupSettings } from './settings/store'
 import { initExtractorList } from './ytdlp/extractors'
@@ -51,8 +54,16 @@ async function bootstrap(): Promise<void> {
   applyStartupSettings()
 
   createMainWindow()
-  createBrowserView()
+  // The sniffer attaches to the browser partition, so it must be installed
+  // before any tab can start loading.
+  installMediaSniffer()
+  initTabs()
+  buildAppMenu()
   registerIpcHandlers()
+
+  // A crash between writing a cookie jar and finishing its download must not
+  // leave live session cookies on disk.
+  void sweepCookieJars()
 
   // Non-blocking: the UI is usable before these resolve.
   void initExtractorList()
@@ -61,7 +72,9 @@ async function bootstrap(): Promise<void> {
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
       createMainWindow()
-      createBrowserView()
+      // `initTabs` destroys any previous tabs first — the old single-view code
+      // reassigned its view here and leaked the one it replaced.
+      initTabs()
     }
   })
 }
@@ -85,5 +98,5 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   cancelAllProbes()
   shutdownQueue()
-  destroyBrowserView()
+  destroyTabs()
 })

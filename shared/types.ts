@@ -110,6 +110,50 @@ export interface ProbeState {
   status: 'idle' | 'probing' | 'found' | 'none' | 'error'
   result: ProbeSuccess | null
   error: ProbeFailure | null
+  /**
+   * Media captured from the page's own network traffic. Populated even when the
+   * extractor probe reports `none`/`error` — that is the whole point: it is what
+   * lets the app download from sites yt-dlp has no extractor for.
+   */
+  media: SniffedMedia[]
+}
+
+/** `probeState` is per-tab, so the push has to say which tab it belongs to. */
+export interface ProbeStatePush {
+  tabId: string
+  probe: ProbeState
+}
+
+/* ------------------------------------------------------------ sniffed media */
+
+export type MediaKind = 'hls' | 'dash' | 'progressive' | 'audio'
+
+/** One media response observed by the network sniffer on a page. */
+export interface SniffedMedia {
+  id: string
+  url: string
+  kind: MediaKind
+  contentType: string | null
+  contentLength: number | null
+  pageUrl: string
+  pageTitle: string
+  /** Captured from the real request; without these many CDNs answer 403. */
+  referer: string | null
+  userAgent: string | null
+  origin: string | null
+  createdAt: number
+}
+
+/**
+ * Everything yt-dlp needs to re-fetch a URL the embedded page fetched. Sniffed
+ * URLs are naked CDN links: without the page's Referer/Origin/cookies they 403.
+ */
+export interface HttpContext {
+  referer?: string
+  userAgent?: string
+  headers?: Record<string, string>
+  /** Path to a temporary Netscape cookie jar exported from the browser session. */
+  cookieFile?: string
 }
 
 /* ----------------------------------------------------------------- downloads */
@@ -142,10 +186,21 @@ export interface DownloadItem {
   error: string | null
   /** Which engine actually fetched the bytes — surfaced in the UI for debugging. */
   engine: 'aria2c' | 'native'
+  /**
+   * Stored rather than re-derived: the queue used to recover this by testing
+   * whether the English `qualityLabel` contained "audio", which is wrong under
+   * the Arabic UI and broke on retry.
+   */
+  kind: 'video' | 'audio'
+  source: DownloadSource
+  /** Request context for a sniffed source; null for ordinary extractor pulls. */
+  http: HttpContext | null
   createdAt: number
   startedAt: number | null
   completedAt: number | null
 }
+
+export type DownloadSource = 'extractor' | 'sniffed'
 
 export interface StartDownloadRequest {
   url: string
@@ -156,6 +211,9 @@ export interface StartDownloadRequest {
   thumbnail: string | null
   /** Overrides `settings.downloadDir` when set. */
   destination?: string
+  /** `sniffed` means the URL came from the network sniffer, not an extractor. */
+  source?: DownloadSource
+  http?: HttpContext
 }
 
 export interface DownloadProgressEvent {
@@ -178,15 +236,31 @@ export interface DownloadErrorEvent {
   message: string
 }
 
-/* ------------------------------------------------------------------- browser */
+/* -------------------------------------------------------------- browser tabs */
 
-export interface BrowserState {
+/**
+ * One tab as the renderer sees it. Main owns the real `WebContentsView`; this is
+ * the flattened projection pushed over `IPC.tabsState`.
+ */
+export interface TabSummary {
+  id: string
   url: string
   title: string
+  /** Data URL from `page-favicon-updated`; the renderer must tolerate failure. */
+  favicon: string | null
+  isLoading: boolean
   canGoBack: boolean
   canGoForward: boolean
-  isLoading: boolean
-  favicon: string | null
+  /** true while this tab shows the renderer homepage rather than a loaded page. */
+  home: boolean
+  /** Mirrored onto the tab so the strip can flag a tab that has media. */
+  probeStatus: ProbeState['status']
+  mediaCount: number
+}
+
+export interface TabsState {
+  tabs: TabSummary[]
+  activeTabId: string
 }
 
 export interface Rect {
@@ -255,9 +329,20 @@ export const IPC = {
   browserForward: 'browser:forward',
   browserReload: 'browser:reload',
   browserStop: 'browser:stop',
+  // Bounds and visibility stay app-level: every tab shares one surface, and
+  // "a popover is open" is not a per-tab fact.
   browserSetBounds: 'browser:set-bounds',
   browserSetVisible: 'browser:set-visible',
-  browserState: 'browser:state',
+
+  tabsCreate: 'tabs:create',
+  tabsClose: 'tabs:close',
+  tabsActivate: 'tabs:activate',
+  tabsList: 'tabs:list',
+  tabsGoHome: 'tabs:go-home',
+  tabsState: 'tabs:state',
+
+  mediaProbe: 'media:probe',
+  mediaDownload: 'media:download',
 
   appInfo: 'app:info',
   appOpenExternal: 'app:open-external',
@@ -291,13 +376,27 @@ export interface DownloadiApi {
     pickDownloadDir(): Promise<string | null>
   }
   browser: {
-    navigate(url: string): Promise<void>
-    back(): Promise<void>
-    forward(): Promise<void>
-    reload(): Promise<void>
-    stop(): Promise<void>
+    navigate(tabId: string, url: string): Promise<void>
+    back(tabId: string): Promise<void>
+    forward(tabId: string): Promise<void>
+    reload(tabId: string): Promise<void>
+    stop(tabId: string): Promise<void>
     setBounds(rect: Rect): Promise<void>
-    setVisible(visible: boolean): Promise<void>
+    /** Resolves to a snapshot of the page, shown while the native view is detached. */
+    setVisible(visible: boolean): Promise<string | null>
+  }
+  tabs: {
+    create(url?: string, background?: boolean): Promise<string>
+    close(tabId: string): Promise<void>
+    activate(tabId: string): Promise<void>
+    goHome(tabId: string): Promise<void>
+    list(): Promise<TabsState>
+  }
+  media: {
+    /** Probes one sniffed URL, with the page's headers and cookies attached. */
+    probe(tabId: string, mediaId: string): Promise<ProbeResponse>
+    /** Starts a download straight from a sniffed source + chosen quality. */
+    download(tabId: string, mediaId: string, option: QualityOption): Promise<{ id: string }>
   }
   app: {
     info(): Promise<AppInfo>
@@ -308,13 +407,13 @@ export interface DownloadiApi {
     applyUpdate(): Promise<{ ok: boolean; newVersion?: string; message?: string }>
   }
   on: {
-    probeState(cb: (state: ProbeState) => void): () => void
+    probeState(cb: (e: ProbeStatePush) => void): () => void
     downloadAdded(cb: (item: DownloadItem) => void): () => void
     downloadUpdated(cb: (item: DownloadItem) => void): () => void
     downloadProgress(cb: (e: DownloadProgressEvent) => void): () => void
     downloadCompleted(cb: (e: DownloadCompletedEvent) => void): () => void
     downloadError(cb: (e: DownloadErrorEvent) => void): () => void
-    browserState(cb: (state: BrowserState) => void): () => void
+    tabsState(cb: (state: TabsState) => void): () => void
     settingsChanged(cb: (s: Settings) => void): () => void
     themeChanged(cb: (dark: boolean) => void): () => void
   }

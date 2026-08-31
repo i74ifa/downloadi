@@ -10,14 +10,14 @@ import { GlassButton } from './components/GlassButton'
 import { SettingsPanel } from './components/SettingsPanel'
 import { Toolbar } from './components/Toolbar'
 import { applyLanguage } from './i18n'
-import { bindIpc, useStore } from './store/useStore'
+import { bindIpc, selectActiveProbe, selectView, useStore } from './store/useStore'
 
 export default function App() {
   const init = useStore((s) => s.init)
   const ready = useStore((s) => s.ready)
   const settings = useStore((s) => s.settings)
   const isDark = useStore((s) => s.isDark)
-  const view = useStore((s) => s.view)
+  const view = useStore(selectView)
   const setDark = useStore((s) => s.setDark)
 
   useEffect(() => {
@@ -69,7 +69,8 @@ export default function App() {
  */
 function ProbeErrorToast() {
   const { t } = useTranslation()
-  const probe = useStore((s) => s.probe)
+  const probe = useStore(selectActiveProbe)
+  const activeTabId = useStore((s) => s.activeTabId)
   const setProbe = useStore((s) => s.setProbe)
   const openOverlay = useStore((s) => s.openOverlay)
 
@@ -108,7 +109,7 @@ function ProbeErrorToast() {
               <GlassButton
                 style={{ marginBlockStart: 8 }}
                 onClick={() => {
-                  setProbe({ ...probe, status: 'none', error: null })
+                  setProbe(activeTabId, { ...probe, status: 'none', error: null })
                   void openOverlay('settings')
                 }}
               >
@@ -119,7 +120,7 @@ function ProbeErrorToast() {
           <GlassButton
             icon
             aria-label={t('errors.dismiss')}
-            onClick={() => setProbe({ ...probe, status: 'none', error: null })}
+            onClick={() => setProbe(activeTabId, { ...probe, status: 'none', error: null })}
           >
             <X size={13} />
           </GlassButton>

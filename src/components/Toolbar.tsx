@@ -11,7 +11,8 @@ import {
 } from 'lucide-react'
 import { AddressBar } from './AddressBar'
 import { GlassButton } from './GlassButton'
-import { selectActiveCount, useStore } from '../store/useStore'
+import { TabStrip } from './TabStrip'
+import { selectActiveCount, selectActiveProbe, selectActiveTab, selectView, useStore } from '../store/useStore'
 
 /**
  * Window chrome. On macOS the traffic lights are inset into this strip, so the
@@ -19,9 +20,10 @@ import { selectActiveCount, useStore } from '../store/useStore'
  */
 export function Toolbar() {
   const { t } = useTranslation()
-  const browser = useStore((s) => s.browser)
-  const view = useStore((s) => s.view)
+  const tab = useStore(selectActiveTab)
+  const view = useStore(selectView)
   const goHome = useStore((s) => s.goHome)
+  const activeTabId = useStore((s) => s.activeTabId)
   const overlay = useStore((s) => s.overlay)
   const openOverlay = useStore((s) => s.openOverlay)
   const closeOverlay = useStore((s) => s.closeOverlay)
@@ -43,13 +45,16 @@ export function Toolbar() {
         flexDirection: 'column',
         justifyContent: 'flex-end',
         gap: 8,
-        // Leave room for the macOS traffic lights.
-        padding: isMac ? '30px 12px 10px' : '10px 12px',
+        // On macOS the tab strip sits in the traffic-light band, so the top
+        // padding only has to clear the lights' own inset (y: 22 in mainWindow).
+        padding: isMac ? '16px 12px 10px' : '10px 12px',
         borderInline: 'none',
         borderBlockStart: 'none',
         WebkitAppRegion: 'drag',
       } as React.CSSProperties}
     >
+      <TabStrip />
+
       <div
         style={{ display: 'flex', alignItems: 'center', gap: 8, WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
@@ -67,8 +72,8 @@ export function Toolbar() {
           icon
           aria-label={t('toolbar.back')}
           title={t('toolbar.back')}
-          disabled={view === 'home' || !browser.canGoBack}
-          onClick={() => void window.downloadi.browser.back()}
+          disabled={view === 'home' || !tab?.canGoBack}
+          onClick={() => void window.downloadi.browser.back(activeTabId)}
         >
           <ChevronLeft size={16} />
         </GlassButton>
@@ -77,24 +82,24 @@ export function Toolbar() {
           icon
           aria-label={t('toolbar.forward')}
           title={t('toolbar.forward')}
-          disabled={view === 'home' || !browser.canGoForward}
-          onClick={() => void window.downloadi.browser.forward()}
+          disabled={view === 'home' || !tab?.canGoForward}
+          onClick={() => void window.downloadi.browser.forward(activeTabId)}
         >
           <ChevronRight size={16} />
         </GlassButton>
 
         <GlassButton
           icon
-          aria-label={browser.isLoading ? t('toolbar.stop') : t('toolbar.reload')}
-          title={browser.isLoading ? t('toolbar.stop') : t('toolbar.reload')}
+          aria-label={tab?.isLoading ? t('toolbar.stop') : t('toolbar.reload')}
+          title={tab?.isLoading ? t('toolbar.stop') : t('toolbar.reload')}
           disabled={view === 'home'}
           onClick={() =>
-            browser.isLoading
-              ? void window.downloadi.browser.stop()
-              : void window.downloadi.browser.reload()
+            tab?.isLoading
+              ? void window.downloadi.browser.stop(activeTabId)
+              : void window.downloadi.browser.reload(activeTabId)
           }
         >
-          {browser.isLoading ? <X size={15} /> : <RotateCw size={14} />}
+          {tab?.isLoading ? <X size={15} /> : <RotateCw size={14} />}
         </GlassButton>
 
         <AddressBar />
@@ -125,14 +130,21 @@ export function Toolbar() {
 }
 
 /**
- * Only appears once a probe has actually found something, so the toolbar stays
- * quiet on ordinary pages (plan §4.2 step 4).
+ * Only appears once something downloadable has actually been found, so the
+ * toolbar stays quiet on ordinary pages (plan §4.2 step 4). "Found" now means
+ * either an extractor probe that succeeded *or* media the network sniffer saw —
+ * the latter is the whole point of covering sites yt-dlp has no extractor for.
  */
 function DownloadTrigger({ onClick }: { onClick: () => void }) {
   const { t } = useTranslation()
-  const probe = useStore((s) => s.probe)
+  const probe = useStore(selectActiveProbe)
 
-  if (probe.status === 'probing') {
+  const extracted = probe.status === 'found' ? probe.result : null
+  const sniffed = probe.media.length
+
+  // Still probing and nothing sniffed yet — show the spinner rather than a
+  // button that would change meaning a moment later.
+  if (probe.status === 'probing' && !sniffed) {
     return (
       <GlassButton icon disabled title={t('toolbar.probing')} aria-label={t('toolbar.probing')}>
         <Loader2 size={15} className="gspin" />
@@ -140,12 +152,16 @@ function DownloadTrigger({ onClick }: { onClick: () => void }) {
     )
   }
 
-  if (probe.status !== 'found' || !probe.result) return null
+  if (!extracted && !sniffed) return null
 
   return (
-    <GlassButton variant="accent" onClick={onClick} title={probe.result.title}>
+    <GlassButton
+      variant="accent"
+      onClick={onClick}
+      title={extracted ? extracted.title : t('toolbar.mediaFound', { count: sniffed })}
+    >
       <ArrowDownToLine size={14} />
-      {t('toolbar.download')}
+      {extracted ? t('toolbar.download') : t('toolbar.mediaFound', { count: sniffed })}
     </GlassButton>
   )
 }

@@ -8,6 +8,8 @@ import type { Settings, StartDownloadRequest } from '../../shared/types'
 import log from '../log'
 import { childEnv, jsRuntimeArgs, resolveBinary } from './binaries'
 import { isAria2Noise, parseAria2Line } from './aria2Progress'
+import { extensionOf } from '../browser/mediaMatch'
+import { httpContextArgs } from './probe'
 
 export interface ProgressSnapshot {
   percent: number
@@ -61,13 +63,22 @@ const PROGRESS_TEMPLATE = 'download:PROGRESS:%(progress)j'
 const PROGRESS_PREFIX = 'PROGRESS:'
 const FINAL_PATH_PREFIX = 'FINALPATH:'
 
+/** A manifest URL: aria2c cannot follow one, so it must go to yt-dlp's native path. */
+function isFragmentedUrl(url: string): boolean {
+  const ext = extensionOf(url)
+  return ext === 'm3u8' || ext === 'mpd'
+}
+
 export function buildDownloadArgs(
   req: StartDownloadRequest,
   settings: Settings,
   destination: string,
 ): { args: string[]; engine: 'aria2c' | 'native' } {
   const aria2 = resolveBinary('aria2c')
-  const useAria2 = settings.useAria2 && Boolean(aria2.path) && req.kind === 'video'
+  // A sniffed manifest never reaches aria2c, so say so rather than reporting an
+  // engine that will not run — `handleStdoutLine` branches on this.
+  const fragmented = isFragmentedUrl(req.url)
+  const useAria2 = settings.useAria2 && Boolean(aria2.path) && req.kind === 'video' && !fragmented
   const engine: 'aria2c' | 'native' = useAria2 ? 'aria2c' : 'native'
 
   const args: string[] = [
@@ -100,16 +111,37 @@ export function buildDownloadArgs(
     args.push('--write-subs', '--write-auto-subs', '--sub-langs', settings.subtitleLanguages, '--embed-subs')
   }
   if (settings.embedThumbnail) args.push('--embed-thumbnail')
-  if (settings.cookiesFromBrowser) args.push('--cookies-from-browser', settings.cookiesFromBrowser)
+  // A jar exported from the mini-browser reflects the session the user actually
+  // logged into here, so it wins over the external-browser-profile setting.
+  args.push(...httpContextArgs(req.http))
+  if (!req.http?.cookieFile && settings.cookiesFromBrowser) {
+    args.push('--cookies-from-browser', settings.cookiesFromBrowser)
+  }
   if (settings.proxy) args.push('--proxy', settings.proxy)
 
   const ffmpeg = resolveBinary('ffmpeg')
   if (ffmpeg.path) args.push('--ffmpeg-location', ffmpeg.path)
 
+  const connections = String(settings.connectionsPerDownload)
+
+  // The IDM-style parallelism for fragmented streams. yt-dlp fetches this many
+  // fragments at once; aria2c has no equivalent here because it cannot read a
+  // manifest at all.
+  args.push('--concurrent-fragments', connections)
+
   if (useAria2 && aria2.path) {
-    const connections = String(settings.connectionsPerDownload)
     args.push(
-      '--external-downloader', aria2.path,
+      // Scoped by protocol rather than applied globally. aria2c is excellent at
+      // multi-connection fetching of one big file, but handing it an HLS stream
+      // one fragment at a time spawns a process per fragment and is slower than
+      // yt-dlp's own downloader.
+      //
+      // This is the exact shape `--downloader`'s own help documents. Only
+      // `http, ftp, m3u8, dash, rtmp` are valid protocol keys — an unrecognised
+      // one (`m3u8_native`, `rtsp`, …) makes yt-dlp read the whole string as a
+      // downloader *name* and abort with "No such external downloader".
+      '--downloader', aria2.path,
+      '--downloader', 'dash,m3u8:native',
       // `--summary-interval=1` is mandatory: aria2c's default is 60s, which makes
       // the progress bar look frozen (plan §1, Option A gotcha).
       '--external-downloader-args',

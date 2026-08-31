@@ -13,7 +13,16 @@
     "searchOrEnterUrl": "Search or enter website name",
     "probing": "Looking for video…",
     "noVideo": "No video on this page",
-    "home": "Home"
+    "home": "Home",
+    "mediaFound_one": "Download",
+    "mediaFound_other": "Download ({{count}})"
+  },
+  "tabs": {
+    "new": "New Tab",
+    "close": "Close Tab",
+    "startPage": "Start Page",
+    "untitled": "Untitled",
+    "mediaFound": "Media available on this page"
   },
   "formats": {
     "title": "Download",
@@ -25,7 +34,18 @@
     "estimated": "≈",
     "unknownSize": "Size unknown",
     "duration": "Duration",
-    "savingTo": "Saving to"
+    "savingTo": "Saving to",
+    "mediaTitle": "Media on this page",
+    "otherMedia_one": "Also found 1 media stream on this page",
+    "otherMedia_other": "Also found {{count}} media streams on this page",
+    "source": "Video {{index}}",
+    "back": "Back to the list",
+    "kind": {
+      "hls": "Live stream (HLS)",
+      "dash": "Adaptive stream (DASH)",
+      "progressive": "Video file",
+      "audio": "Audio file"
+    }
   },
   "downloads": {
     "title": "Downloads",

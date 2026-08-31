@@ -173,7 +173,12 @@ export function buildQualityOptions(
       height: bucket,
       fps: format.fps,
       kind: 'video',
-      selector: videoSelector(bucket, container),
+      // Bound on the format's *real* height, not the display bucket. A source
+      // whose resolution sits between rungs — 320x184 snaps to a "144p" label —
+      // would otherwise get `height<=144`, which excludes the very stream the
+      // row stands for, fall through to the trailing `/best` and download the
+      // highest quality available. Non-standard heights are common in HLS.
+      selector: videoSelector(format.height ?? bucket, container),
       ext: container,
       filesize: total,
       approximate: videoSize === null || (needsMerge && audioSize === null),
@@ -201,6 +206,9 @@ export function buildQualityOptions(
 /**
  * `bestvideo[height<=H]+bestaudio` with progressive and last-resort fallbacks, so
  * a site that only serves muxed streams still resolves.
+ *
+ * `height` must be the exact height of the stream the row represents, not the
+ * bucket it is labelled with — see the call site in `buildQualityOptions`.
  */
 export function videoSelector(height: number, container: 'mp4' | 'mkv' = 'mp4'): string {
   // mp4 output cannot hold every codec; bias toward mp4-compatible streams first

@@ -16,7 +16,17 @@
   --glass-radius-lg: 18px;
   --glass-radius-xl: 26px;
 
-  --chrome-height: 88px;
+  /*
+   * Two rows: the tab strip (sharing the macOS traffic-light band) and the
+   * control row beneath it. `Popover` and the browser surface both derive their
+   * geometry from this, so it is the only number that needs changing.
+   *
+   * It is the *exact* sum of the toolbar's contents — 16 top padding + 28 strip
+   * + 8 gap + 32 control row + 10 bottom padding. The toolbar is `flex-end`, so
+   * any slack here pushes the strip down out of the traffic lights' band.
+   */
+  --chrome-height: 94px;
+  --tab-height: 28px;
 
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
 
@@ -138,6 +148,105 @@
 }
 .gbtn--accent:hover:not(:disabled) { background: rgb(var(--accent)); }
 .gbtn--danger { color: rgb(var(--danger)); }
+
+/* ----------------------------------------------------------------- tab strip */
+
+.gtab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 52px;
+  max-width: 200px;
+  height: var(--tab-height);
+  padding-inline: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--glass-radius-sm);
+  color: rgb(var(--ink-dim));
+  cursor: default;
+  overflow: hidden;
+  transition:
+    background 180ms var(--ease-spring),
+    color 180ms var(--ease-spring);
+}
+
+.gtab:hover { background: var(--control-bg); }
+
+.gtab-active {
+  background: var(--control-bg-hover);
+  border-color: var(--control-border);
+  color: rgb(var(--ink));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.25);
+}
+
+/* Marks a tab whose page has downloadable media, so background tabs announce
+   themselves without stealing focus. */
+.gtab-dot {
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgb(var(--accent));
+}
+
+.gtab-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: default;
+}
+
+.gtab-close:hover { background: var(--control-bg-active); }
+.gtab-close:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: 1px; }
+
+/* ------------------------------------------------------- sniffed media rows */
+
+.gmedia-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--glass-radius-sm);
+  background: transparent;
+  color: rgb(var(--ink));
+  font: inherit;
+  cursor: default;
+  text-align: start;
+  transition: background 150ms var(--ease-spring);
+}
+
+.gmedia-row:hover:not(:disabled) { background: var(--control-bg); }
+.gmedia-row:disabled { opacity: 0.5; }
+.gmedia-row:focus-visible { outline: 2px solid rgb(var(--accent)); outline-offset: -2px; }
+
+.gdisclosure {
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  background: transparent;
+  color: rgb(var(--ink-dim));
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: start;
+  cursor: default;
+}
+
+.gdisclosure:hover { color: rgb(var(--ink)); }
+
+/* Directional glyphs have to mirror; the rest of the layout does so on its own
+   through logical properties. */
+[dir='rtl'] .gchevron { transform: scaleX(-1); }
 
 /* -------------------------------------------------------------- glass panel */
 

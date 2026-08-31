@@ -3,7 +3,13 @@
  * navigating away mid-probe kills the child process instead of leaking it.
  */
 import { spawn } from 'node:child_process'
-import type { ProbeFailureReason, ProbeResponse, ProbeSuccess, Settings } from '../../shared/types'
+import type {
+  HttpContext,
+  ProbeFailureReason,
+  ProbeResponse,
+  ProbeSuccess,
+  Settings,
+} from '../../shared/types'
 import log from '../log'
 import { buildQualityOptions, isPlayableFormat, normalizeFormat, type RawFormat } from './formats'
 import { childEnv, jsRuntimeArgs, resolveBinary, resolveJsRuntime } from './binaries'
@@ -58,7 +64,23 @@ export function classifyError(stderr: string): { reason: ProbeFailureReason; mes
   }
 }
 
-function probeArgs(url: string, settings: Settings): string[] {
+/**
+ * Sniffed URLs are naked CDN links. Without the page's Referer/Origin/cookies
+ * most CDNs answer 403, so the request context travels with the probe.
+ */
+export function httpContextArgs(ctx: HttpContext | undefined): string[] {
+  if (!ctx) return []
+  const args: string[] = []
+  if (ctx.referer) args.push('--referer', ctx.referer)
+  if (ctx.userAgent) args.push('--user-agent', ctx.userAgent)
+  for (const [name, value] of Object.entries(ctx.headers ?? {})) {
+    args.push('--add-header', `${name}:${value}`)
+  }
+  if (ctx.cookieFile) args.push('--cookies', ctx.cookieFile)
+  return args
+}
+
+function probeArgs(url: string, settings: Settings, ctx?: HttpContext): string[] {
   const args = [
     '--dump-single-json',
     '--no-warnings',
@@ -74,7 +96,13 @@ function probeArgs(url: string, settings: Settings): string[] {
     // YouTube's `n` challenge needs a JS runtime, else only storyboards come back.
     ...jsRuntimeArgs(),
   ]
-  if (settings.cookiesFromBrowser) args.push('--cookies-from-browser', settings.cookiesFromBrowser)
+  // A jar exported from the mini-browser wins over the external-profile setting:
+  // it reflects the session the user actually logged into, in this app.
+  if (ctx?.cookieFile) args.push(...httpContextArgs(ctx))
+  else {
+    args.push(...httpContextArgs(ctx))
+    if (settings.cookiesFromBrowser) args.push('--cookies-from-browser', settings.cookiesFromBrowser)
+  }
   if (settings.proxy) args.push('--proxy', settings.proxy)
   args.push(url)
   return args
@@ -96,6 +124,8 @@ export async function probe(
   url: string,
   requestId: string,
   settings: Settings,
+  /** Present when probing a URL captured by the sniffer rather than a page. */
+  ctx?: HttpContext,
 ): Promise<ProbeResponse> {
   const { path: bin } = resolveBinary('yt-dlp')
   if (!bin) {
@@ -111,7 +141,7 @@ export async function probe(
   cancelProbe(requestId)
 
   return new Promise<ProbeResponse>((resolve) => {
-    const child = spawn(bin, probeArgs(url, settings), { env: childEnv() })
+    const child = spawn(bin, probeArgs(url, settings, ctx), { env: childEnv() })
     let stdout = ''
     let stderr = ''
     let settled = false

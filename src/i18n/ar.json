@@ -13,7 +13,16 @@
     "searchOrEnterUrl": "ابحث أو أدخل اسم الموقع",
     "probing": "جارٍ البحث عن فيديو…",
     "noVideo": "لا يوجد فيديو في هذه الصفحة",
-    "home": "الرئيسية"
+    "home": "الرئيسية",
+    "mediaFound_one": "تنزيل",
+    "mediaFound_other": "تنزيل ({{count}})"
+  },
+  "tabs": {
+    "new": "علامة تبويب جديدة",
+    "close": "إغلاق علامة التبويب",
+    "startPage": "الصفحة الرئيسية",
+    "untitled": "بدون عنوان",
+    "mediaFound": "توجد وسائط في هذه الصفحة"
   },
   "formats": {
     "title": "تنزيل",
@@ -25,7 +34,18 @@
     "estimated": "≈",
     "unknownSize": "الحجم غير معروف",
     "duration": "المدة",
-    "savingTo": "الحفظ في"
+    "savingTo": "الحفظ في",
+    "mediaTitle": "الوسائط في هذه الصفحة",
+    "otherMedia_one": "تم العثور أيضاً على بث واحد في هذه الصفحة",
+    "otherMedia_other": "تم العثور أيضاً على {{count}} بثوث في هذه الصفحة",
+    "source": "فيديو {{index}}",
+    "back": "العودة إلى القائمة",
+    "kind": {
+      "hls": "بث مباشر (HLS)",
+      "dash": "بث متكيف (DASH)",
+      "progressive": "ملف فيديو",
+      "audio": "ملف صوتي"
+    }
   },
   "downloads": {
     "title": "التنزيلات",

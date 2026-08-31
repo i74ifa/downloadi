@@ -53,7 +53,6 @@ export function HomePage() {
   }
 
   const browse = SITES.filter((s) => s.group === 'browse')
-  const pasteSites = SITES.filter((s) => s.group === 'paste')
 
   return (
     <div style={{ flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' }}>
@@ -190,12 +189,6 @@ export function HomePage() {
         </div>
 
         <SiteGrid title={t('home.browse')} sites={browse} onOpen={(s) => void openSite(s.url)} />
-        <SiteGrid
-          title={t('home.pasteSites')}
-          hint={t('home.pasteSitesHint')}
-          sites={pasteSites}
-          onOpen={(s) => void openSite(s.url)}
-        />
       </div>
     </div>
   )

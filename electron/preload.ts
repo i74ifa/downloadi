@@ -7,16 +7,17 @@
  */
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type {
-  BrowserState,
   DownloadCompletedEvent,
   DownloadErrorEvent,
   DownloadItem,
   DownloadiApi,
   DownloadProgressEvent,
-  ProbeState,
+  ProbeStatePush,
+  QualityOption,
   Rect,
   Settings,
   StartDownloadRequest,
+  TabsState,
 } from '../shared/types'
 import { IPC } from '../shared/types'
 
@@ -52,13 +53,25 @@ const api: DownloadiApi = {
     pickDownloadDir: () => ipcRenderer.invoke(IPC.settingsPickDir),
   },
   browser: {
-    navigate: (url) => ipcRenderer.invoke(IPC.browserNavigate, url),
-    back: () => ipcRenderer.invoke(IPC.browserBack),
-    forward: () => ipcRenderer.invoke(IPC.browserForward),
-    reload: () => ipcRenderer.invoke(IPC.browserReload),
-    stop: () => ipcRenderer.invoke(IPC.browserStop),
+    navigate: (tabId, url) => ipcRenderer.invoke(IPC.browserNavigate, tabId, url),
+    back: (tabId) => ipcRenderer.invoke(IPC.browserBack, tabId),
+    forward: (tabId) => ipcRenderer.invoke(IPC.browserForward, tabId),
+    reload: (tabId) => ipcRenderer.invoke(IPC.browserReload, tabId),
+    stop: (tabId) => ipcRenderer.invoke(IPC.browserStop, tabId),
     setBounds: (rect: Rect) => ipcRenderer.invoke(IPC.browserSetBounds, rect),
     setVisible: (visible) => ipcRenderer.invoke(IPC.browserSetVisible, visible),
+  },
+  tabs: {
+    create: (url, background) => ipcRenderer.invoke(IPC.tabsCreate, url, background),
+    close: (tabId) => ipcRenderer.invoke(IPC.tabsClose, tabId),
+    activate: (tabId) => ipcRenderer.invoke(IPC.tabsActivate, tabId),
+    goHome: (tabId) => ipcRenderer.invoke(IPC.tabsGoHome, tabId),
+    list: () => ipcRenderer.invoke(IPC.tabsList),
+  },
+  media: {
+    probe: (tabId, mediaId) => ipcRenderer.invoke(IPC.mediaProbe, tabId, mediaId),
+    download: (tabId, mediaId, option: QualityOption) =>
+      ipcRenderer.invoke(IPC.mediaDownload, tabId, mediaId, option),
   },
   app: {
     info: () => ipcRenderer.invoke(IPC.appInfo),
@@ -69,13 +82,13 @@ const api: DownloadiApi = {
     applyUpdate: () => ipcRenderer.invoke(IPC.ytdlpUpdateApply),
   },
   on: {
-    probeState: (cb) => subscribe<ProbeState>(IPC.probeState, cb),
+    probeState: (cb) => subscribe<ProbeStatePush>(IPC.probeState, cb),
     downloadAdded: (cb) => subscribe<DownloadItem>(IPC.downloadAdded, cb),
     downloadUpdated: (cb) => subscribe<DownloadItem>(IPC.downloadUpdated, cb),
     downloadProgress: (cb) => subscribe<DownloadProgressEvent>(IPC.downloadProgress, cb),
     downloadCompleted: (cb) => subscribe<DownloadCompletedEvent>(IPC.downloadCompleted, cb),
     downloadError: (cb) => subscribe<DownloadErrorEvent>(IPC.downloadError, cb),
-    browserState: (cb) => subscribe<BrowserState>(IPC.browserState, cb),
+    tabsState: (cb) => subscribe<TabsState>(IPC.tabsState, cb),
     settingsChanged: (cb) => subscribe<Settings>(IPC.settingsChanged, cb),
     themeChanged: (cb) => subscribe<boolean>(IPC.themeChanged, cb),
   },

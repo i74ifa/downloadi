@@ -2,6 +2,7 @@ import { app, dialog, ipcMain, nativeTheme, shell } from 'electron'
 import type {
   AppInfo,
   ProbeResponse,
+  QualityOption,
   ProbeState,
   Rect,
   Settings,
@@ -11,8 +12,10 @@ import { IPC } from '../../shared/types'
 import log from '../log'
 import { binaryStatuses } from '../ytdlp/binaries'
 import { cancelProbe, probe } from '../ytdlp/probe'
+import { contextFor, probeSniffed } from '../ytdlp/sniffedProbe'
+import { writeCookieJar } from '../browser/cookieJar'
 import { isProbablyMediaPage } from '../ytdlp/extractors'
-import * as browser from '../browser/browserView'
+import * as tabs from '../browser/tabs'
 import * as queue from '../queue/queueManager'
 import { getSettings, onSettingsChanged, setSettings } from '../settings/store'
 import { getMainWindow, sendToRenderer } from '../windows/mainWindow'
@@ -21,53 +24,82 @@ import { checkYtdlpUpdate, applyYtdlpUpdate } from '../ytdlp/updateCheck'
 /** Debounce window for auto-probing after a navigation settles (plan §4.1). */
 const AUTO_PROBE_DELAY_MS = 700
 
-let autoProbeTimer: NodeJS.Timeout | null = null
-let autoProbeToken = 0
+/**
+ * Per-tab, not global: background tabs navigate too, and a single timer/token
+ * pair would let them fight over one probe slot.
+ */
+interface AutoProbe {
+  timer: NodeJS.Timeout | null
+  token: number
+}
+const autoProbes = new Map<string, AutoProbe>()
 
-function pushProbeState(state: ProbeState): void {
-  sendToRenderer(IPC.probeState, state)
+function autoProbeFor(tabId: string): AutoProbe {
+  let entry = autoProbes.get(tabId)
+  if (!entry) {
+    entry = { timer: null, token: 0 }
+    autoProbes.set(tabId, entry)
+  }
+  return entry
+}
+
+function forgetTab(tabId: string): void {
+  const entry = autoProbes.get(tabId)
+  if (entry?.timer) clearTimeout(entry.timer)
+  autoProbes.delete(tabId)
+  cancelProbe(`auto:${tabId}`)
+}
+
+function pushProbeState(tabId: string, state: Omit<ProbeState, 'media'>): void {
+  // `tabs.setProbe` stores it, re-attaches the tab's sniffed media and pushes.
+  tabs.setProbe(tabId, state)
 }
 
 /**
  * Runs on completed navigation only. A newer navigation invalidates the in-flight
  * probe via the token, so a stale result can never overwrite a newer page's state.
  */
-function scheduleAutoProbe(url: string): void {
-  if (autoProbeTimer) clearTimeout(autoProbeTimer)
-  const token = ++autoProbeToken
-  cancelProbe('auto')
+function scheduleAutoProbe(tabId: string, url: string): void {
+  const entry = autoProbeFor(tabId)
+  if (entry.timer) clearTimeout(entry.timer)
+  const token = ++entry.token
+  const requestId = `auto:${tabId}`
+  cancelProbe(requestId)
 
   if (!url || !/^https?:/.test(url)) {
-    pushProbeState({ url, status: 'idle', result: null, error: null })
+    pushProbeState(tabId, { url, status: 'idle', result: null, error: null })
     return
   }
 
   if (!isProbablyMediaPage(url)) {
-    pushProbeState({ url, status: 'none', result: null, error: null })
+    // Not an error: the sniffer may still find media the extractor list can't
+    // predict, and that arrives separately on the same channel.
+    pushProbeState(tabId, { url, status: 'none', result: null, error: null })
     return
   }
 
-  pushProbeState({ url, status: 'probing', result: null, error: null })
+  pushProbeState(tabId, { url, status: 'probing', result: null, error: null })
 
-  autoProbeTimer = setTimeout(() => {
+  entry.timer = setTimeout(() => {
     void (async () => {
-      const result = await probe(url, 'auto', getSettings())
-      if (token !== autoProbeToken) return // navigated away mid-probe
+      const result = await probe(url, requestId, getSettings())
+      if (token !== entry.token || !tabs.hasTab(tabId)) return // navigated away / closed
       if (result.ok) {
-        pushProbeState({ url, status: 'found', result, error: null })
+        pushProbeState(tabId, { url, status: 'found', result, error: null })
       } else if (result.reason === 'canceled') {
         // Superseded; the newer probe owns the state now.
       } else if (result.reason === 'unsupported') {
-        pushProbeState({ url, status: 'none', result: null, error: result })
+        pushProbeState(tabId, { url, status: 'none', result: null, error: result })
       } else {
-        pushProbeState({ url, status: 'error', result: null, error: result })
+        pushProbeState(tabId, { url, status: 'error', result: null, error: result })
       }
     })()
   }, AUTO_PROBE_DELAY_MS)
 }
 
 export function registerIpcHandlers(): void {
-  browser.setNavigationListener(scheduleAutoProbe)
+  tabs.setNavigationListener(scheduleAutoProbe)
+  tabs.setTabClosedListener(forgetTab)
 
   onSettingsChanged((settings) => sendToRenderer(IPC.settingsChanged, settings))
 
@@ -121,26 +153,73 @@ export function registerIpcHandlers(): void {
 
   /* --------------------------------------------------------------- browser */
 
-  ipcMain.handle(IPC.browserNavigate, (_e, url: string) => browser.navigate(url))
-  ipcMain.handle(IPC.browserBack, () => browser.goBack())
-  ipcMain.handle(IPC.browserForward, () => browser.goForward())
-  ipcMain.handle(IPC.browserReload, () => browser.reload())
-  ipcMain.handle(IPC.browserStop, () => browser.stop())
-  ipcMain.handle(IPC.browserSetBounds, (_e, rect: Rect) => browser.setBounds(rect))
+  ipcMain.handle(IPC.browserNavigate, (_e, tabId: string, url: string) => tabs.navigate(tabId, url))
+  ipcMain.handle(IPC.browserBack, (_e, tabId: string) => tabs.goBack(tabId))
+  ipcMain.handle(IPC.browserForward, (_e, tabId: string) => tabs.goForward(tabId))
+  ipcMain.handle(IPC.browserReload, (_e, tabId: string) => tabs.reload(tabId))
+  ipcMain.handle(IPC.browserStop, (_e, tabId: string) => tabs.stop(tabId))
+  ipcMain.handle(IPC.browserSetBounds, (_e, rect: Rect) => tabs.setBounds(rect))
 
   /**
    * Native views paint above HTML, so hiding the view is what makes the popovers
    * visible at all. The snapshot keeps the page on screen behind the glass.
+   * Capture must happen *before* the detach — `capturePage()` on a detached view
+   * comes back empty.
    */
   ipcMain.handle(IPC.browserSetVisible, async (_e, visible: boolean) => {
     if (!visible) {
-      const snapshot = await browser.captureSnapshot()
-      browser.setVisible(false)
+      const snapshot = await tabs.captureSnapshot()
+      tabs.setVisible(false)
       return snapshot
     }
-    browser.setVisible(true)
+    tabs.setVisible(true)
     return null
   })
+
+  /* ------------------------------------------------------------------ tabs */
+
+  ipcMain.handle(IPC.tabsCreate, (_e, url?: string, background?: boolean) =>
+    tabs.createTab(url, background ?? false),
+  )
+  ipcMain.handle(IPC.tabsClose, (_e, tabId: string) => tabs.closeTab(tabId))
+  ipcMain.handle(IPC.tabsActivate, (_e, tabId: string) => tabs.activateTab(tabId))
+  ipcMain.handle(IPC.tabsGoHome, (_e, tabId: string) => tabs.goHome(tabId))
+  ipcMain.handle(IPC.tabsList, () => tabs.tabsState())
+
+  /* ----------------------------------------------------------- sniffed media */
+
+  ipcMain.handle(
+    IPC.mediaProbe,
+    async (_e, tabId: string, mediaId: string): Promise<ProbeResponse> => {
+      const media = tabs.findMedia(tabId, mediaId)
+      if (!media) {
+        return { ok: false, url: '', reason: 'unavailable', message: 'That media is no longer available.' }
+      }
+      return probeSniffed(media, `media:${mediaId}`, getSettings())
+    },
+  )
+
+  ipcMain.handle(
+    IPC.mediaDownload,
+    async (_e, tabId: string, mediaId: string, option: QualityOption) => {
+      const media = tabs.findMedia(tabId, mediaId)
+      if (!media) throw new Error('That media is no longer available.')
+      // A jar of its own, discarded by the queue when the download finishes —
+      // the one written during the probe has already been cleaned up.
+      const cookieFile = await writeCookieJar([media.pageUrl, media.url])
+      const id = await queue.enqueue({
+        url: media.url,
+        selector: option.selector,
+        qualityLabel: option.label,
+        kind: option.kind,
+        title: media.pageTitle || media.url,
+        thumbnail: null,
+        source: 'sniffed',
+        http: await contextFor(media, cookieFile),
+      })
+      return { id }
+    },
+  )
 
   /* ------------------------------------------------------------------- app */
 

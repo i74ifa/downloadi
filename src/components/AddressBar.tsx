@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Loader2, Lock, Search } from 'lucide-react'
-import { useStore } from '../store/useStore'
+import { selectActiveTab, selectView, useStore } from '../store/useStore'
 
 /**
  * Editable address bar. It mirrors the live URL except while the user is typing —
@@ -9,20 +9,21 @@ import { useStore } from '../store/useStore'
  */
 export function AddressBar() {
   const { t } = useTranslation()
-  const browser = useStore((s) => s.browser)
-  const view = useStore((s) => s.view)
+  const tab = useStore(selectActiveTab)
+  const view = useStore(selectView)
   const openSite = useStore((s) => s.openSite)
   const [value, setValue] = useState('')
   const [editing, setEditing] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const url = tab?.url ?? ''
 
   // On the homepage the field is a blank entry point, not a mirror of the last
   // page that happened to be loaded.
   useEffect(() => {
-    if (!editing) setValue(view === 'home' ? '' : browser.url)
-  }, [browser.url, editing, view])
+    if (!editing) setValue(view === 'home' ? '' : url)
+  }, [url, editing, view])
 
-  const secure = view === 'browser' && browser.url.startsWith('https://')
+  const secure = view === 'browser' && url.startsWith('https://')
 
   return (
     <form
@@ -45,7 +46,7 @@ export function AddressBar() {
           pointerEvents: 'none',
         }}
       >
-        {view === 'browser' && browser.isLoading ? (
+        {view === 'browser' && tab?.isLoading ? (
           <Loader2 size={13} className="gspin" />
         ) : secure ? (
           <Lock size={13} />
@@ -67,12 +68,12 @@ export function AddressBar() {
         }}
         onBlur={() => {
           setEditing(false)
-          setValue(view === 'home' ? '' : browser.url)
+          setValue(view === 'home' ? '' : url)
         }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             setEditing(false)
-            setValue(view === 'home' ? '' : browser.url)
+            setValue(view === 'home' ? '' : url)
             inputRef.current?.blur()
           }
         }}
