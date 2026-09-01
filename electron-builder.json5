@@ -4,6 +4,10 @@
   "appId": "com.altatweertech.downloadi",
   "productName": "Downloadi",
   "asar": true,
+  // Ad-hoc signs the mac bundle when no certificate is configured, so the app is
+  // merely unidentified rather than "damaged". See the file for why this cannot be
+  // expressed as an electron-builder option.
+  "afterPack": "./build-scripts/afterPack.cjs",
   "directories": {
     "output": "release/${version}",
     "buildResources": "resources"
@@ -29,6 +33,15 @@
     "artifactName": "${productName}-${version}-${arch}.${ext}",
     "hardenedRuntime": true,
     "gatekeeperAssess": false,
+    // Required since macOS 10.15: a Developer ID signature alone still yields
+    // "Apple could not verify this app is free of malicious software". `true`
+    // selects notarytool — Apple decommissioned the legacy altool path in 2023.
+    // Nothing runs unless notarization credentials are in the environment, so
+    // unsigned local builds are unaffected. If you authenticate with APPLE_ID +
+    // an app-specific password rather than an App Store Connect API key, change
+    // this to { "teamId": "YOURTEAMID" } — notarytool requires the team ID for
+    // that credential type and electron-builder reads it from here, not from env.
+    "notarize": true,
     "entitlements": "resources/entitlements.mac.plist",
     "entitlementsInherit": "resources/entitlements.mac.plist"
     // The bundled yt-dlp/aria2c/ffmpeg under Contents/Resources/bin are picked up

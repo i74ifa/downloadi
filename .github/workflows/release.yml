@@ -92,7 +92,7 @@ jobs:
             exit 1
           fi
           echo "tag=$tag" >> "$GITHUB_ENV"
-          echo "version=$version" >> "$GITHUB_ENV"
+          echo "version=v$version" >> "$GITHUB_ENV"
 
       - name: Fetch yt-dlp, aria2c and ffmpeg
         run: bun run binaries
@@ -108,12 +108,16 @@ jobs:
           # users then need right-click → Open once; Windows shows SmartScreen.
           CSC_LINK: ${{ secrets.CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          # Notarization. electron-builder reads these two from the environment but
+          # takes the team ID from mac.notarize in electron-builder.json5, not from
+          # a secret — set it there once, it is not sensitive.
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           if [ -z "${CSC_LINK:-}" ]; then
             echo "no signing certificate configured — building unsigned"
+            # Also makes build-scripts/afterPack.cjs ad-hoc sign the mac bundle, so
+            # it reports as unidentified rather than "damaged" on Apple Silicon.
             export CSC_IDENTITY_AUTO_DISCOVERY=false
           fi
           bunx electron-builder ${{ matrix.args }} --publish never

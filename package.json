@@ -1,12 +1,14 @@
 {
   "name": "downloadi",
   "private": true,
-  "version": "0.1.0",
+  "version": "v0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "package": "bun run binaries && bun run build && electron-builder",
+    "//package:unsigned": "macOS/Linux only. Skips certificate discovery so the mac bundle gets an ad-hoc signature from build-scripts/afterPack.cjs instead of an Apple Development cert, which cannot be distributed anyway.",
+    "package:unsigned": "CSC_IDENTITY_AUTO_DISCOVERY=false bun run package",
     "binaries": "node build-scripts/fetch-binaries.mjs",
     "binaries:dev": "node build-scripts/fetch-binaries.mjs --link-system",
     "binaries:all": "node build-scripts/fetch-binaries.mjs --all",
