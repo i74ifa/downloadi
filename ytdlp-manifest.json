@@ -1,8 +1,8 @@
 {
   "$comment": "Developer-controlled yt-dlp version track (plan §9). Bumped by .github/workflows/ytdlp-update-check.yml, NOT by electron-updater. Checksums are verified against the SHA2-256SUMS file published with each yt-dlp release.",
   "ytdlp": {
-    "version": "2026.07.04",
-    "releaseTag": "2026.07.04",
+    "version": "2026.11.23",
+    "releaseTag": "2026.11.23",
     "baseUrl": "https://github.com/yt-dlp/yt-dlp/releases/download",
     "checksumFile": "SHA2-256SUMS",
     "assets": {
